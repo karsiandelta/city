@@ -77,19 +77,33 @@ label { display: block; font-size: .9rem; color: var(--suave); }
 .intro p { margin: 0 0 4px; }
 .acceso { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 
-/* Mapa de la ciudad */
-.mapa { display: grid; gap: 6px; grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 720px) { .mapa { grid-template-columns: repeat(2, 1fr); } }
-.parcela {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  min-height: 110px; text-align: left;
-  background: var(--color); border: 3px solid transparent; color: #fff;
-  border-radius: 10px; font-size: .85rem;
-  text-shadow: 0 1px 2px rgb(0 0 0 / .45);
-}
-.parcela strong { font-size: 1rem; }
-.parcela.mio { border-color: var(--tinta); }
-.parcela em { margin-top: auto; font-style: normal; font-weight: 700; }
+/* Pestañas */
+.pestanas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.pestanas button { background: var(--panel); color: var(--tinta); border-color: var(--borde); }
+.pestanas button.activa { background: var(--acento); color: var(--acento-tinta); border-color: var(--acento); }
+
+/* Mapa de la ciudad (los colores del mapa son fijos, como en un plano impreso) */
+.mapa-marco { border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; }
+.mapa-ciudad { display: block; width: 100%; height: auto; }
+.mapa-ciudad .mar { fill: #9fd0e6; }
+.mapa-ciudad .rotulo-agua { fill: #3f7f9c; font-size: 15px; font-style: italic; text-anchor: middle; }
+.mapa-ciudad .puente { stroke: #8a6a4a; stroke-width: 12; stroke-linecap: butt; }
+.mapa-ciudad .barrio { cursor: pointer; outline: none; }
+.mapa-ciudad .suelo { fill: #efe7d3; stroke: #d2c7ab; stroke-width: 1.5; }
+.mapa-ciudad .zona { stroke: rgb(0 0 0 / .12); stroke-width: 1; }
+.mapa-ciudad .borde { fill: none; stroke-width: 4; stroke-linejoin: round; }
+.mapa-ciudad .icono { font-size: 19px; text-anchor: middle; dominant-baseline: central; }
+.mapa-ciudad .nombre { font-size: 17px; font-weight: 700; text-anchor: middle; fill: #26303a;
+  paint-order: stroke; stroke: #fff; stroke-width: 4; stroke-linejoin: round; }
+.mapa-ciudad .dato { font-size: 12px; text-anchor: middle; fill: #26303a;
+  paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
+.mapa-ciudad .marca { font-size: 24px; text-anchor: middle; dominant-baseline: central; }
+.mapa-ciudad .barrio:hover .suelo, .mapa-ciudad .barrio:focus-visible .suelo { fill: #fff8e3; }
+.mapa-ciudad .barrio:hover .borde, .mapa-ciudad .barrio:focus-visible .borde { stroke-width: 7; }
+.mapa-ciudad .barrio.mio .borde { stroke-width: 7; stroke-dasharray: 14 5; }
+.leyenda { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 10px 0 0; font-size: .85rem; color: var(--suave); }
+.leyenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; border: 1px solid rgb(0 0 0 / .2); vertical-align: -1px; }
+.evento { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px dashed var(--acento); }
 
 /* Barrio */
 .migas { margin-bottom: 12px; }
@@ -103,7 +117,7 @@ label { display: block; font-size: .9rem; color: var(--suave); }
 .alcaldia { margin-top: 16px; }
 .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .fila label { max-width: 200px; }
-.rejilla { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.rejilla { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
 .edificio button { align-self: flex-start; }
 .productos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .productos li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -120,3 +134,36 @@ label { display: block; font-size: .9rem; color: var(--suave); }
   opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
 }
 #aviso.visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* Zonas del barrio */
+.almacen { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.visita { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.zona-barrio { margin-top: 20px; padding: 14px; border-radius: 12px; border: 1px solid var(--borde); border-left: 8px solid var(--zona); }
+.zona-barrio > h3 { margin-bottom: 12px; font-size: 1.05rem; }
+.zona-barrio > h3 small { font-weight: 400; color: var(--suave); margin-left: 6px; }
+.edificio h4, .solar h4 { margin: 0; font-size: 1rem; }
+.solar { border-style: dashed; background: transparent; }
+.solar button { display: flex; flex-direction: column; align-items: flex-start; padding: 6px 10px; }
+.solar button small { color: var(--suave); }
+.caro { color: #c0562b; font-weight: 600; }
+.columna { display: flex; flex-direction: column; gap: 10px; }
+.columna button { align-self: flex-start; }
+.precio { font-size: 1.6rem; font-weight: 700; }
+.precio small { font-size: .85rem; font-weight: 400; color: var(--suave); }
+
+/* Chat, vecinos y tablas */
+.dos-columnas { display: grid; gap: 0 24px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.chat { list-style: none; margin: 0 0 8px; padding: 10px; height: 220px; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; font-size: .92rem; }
+.chat li { padding: 2px 0; overflow-wrap: anywhere; }
+.chat strong { color: var(--acento); margin-right: 4px; }
+.chat-form { flex-wrap: nowrap; }
+.chat-form input { margin-top: 0; }
+.vecinos { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; }
+.tabla-marco { overflow-x: auto; border: 1px solid var(--borde); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: .92rem; background: var(--panel); }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+th { color: var(--suave); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+tr.mio td { font-weight: 700; }
+td:nth-child(n+3), th:nth-child(n+3) { font-variant-numeric: tabular-nums; }
