@@ -358,7 +358,7 @@ const Solo = (() => {
 
   async function caprichos(id, j) {
     if (j.casa && j.casa_nivel < 3 && j.dinero > [200, 500, 1000][j.casa_nivel] * 2.5 && await intenta(id, 'reformar')) return true;
-    const p = await uno(`select id, ranura from public.prendas where precio * 3 <= $1 and not (id = any ($2::text[]))
+    const p = await uno(`select id, ranura from public.prendas where oro = 0 and precio * 3 <= $1 and not (id = any ($2::text[]))
       and (ranura <> 'casa' or $3::boolean) order by random() limit 1`, [j.dinero, j.armario || [], !!j.casa]);
     if (!p || !(await intenta(id, 'comprar_prenda', { p_id: p.id }))) return false;
     await ponte(id, p.ranura === 'casa' ? { extras: [p.id] } : { [p.ranura]: p.id });

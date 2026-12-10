@@ -66,7 +66,7 @@ small { font-size: .82em; }
 .quien { display: flex; flex-direction: column; line-height: 1.1; text-align: right; min-width: 0; overflow: hidden; }
 .quien b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 520px) {
-  .quien, .top button.salir { display: none; }
+  .quien, .top button.salir, .top .oro { display: none; }
   .placa-marca { font-size: .95rem; padding: 6px 8px; }
 }
 .quien small { opacity: .8; }
@@ -498,3 +498,12 @@ td:nth-child(n+3), th:nth-child(n+3) { font-variant-numeric: tabular-nums; }
   .obras .obra:nth-child(even) .obra-info { left: auto; right: 0; }
   .obras .obra:nth-child(even) .obra-info::after { left: auto; right: 22px; }
 }
+
+/* ---------- Oro ---------- */
+.top .oro { background: #2a2110; color: #ffd75a; border: 1.5px solid #e3a71f; border-radius: 999px; padding: 4px 9px; font: 700 .9rem var(--texto); white-space: nowrap; min-height: 0; }
+.opcion.de-oro { border-color: #c9981a; color: #8a6400; background: linear-gradient(#fff8dc, #ffeeb0); border-style: solid; }
+.opcion.de-oro:disabled { opacity: .6; }
+.panel-oro { border-color: #e3a71f; background: linear-gradient(var(--panel), color-mix(in srgb, #e3a71f 10%, var(--panel))); }
+.oro-saldo { font-size: 1.05rem; }
+.oro-saldo strong { font: 700 1.9rem var(--titulos); color: #b8860b; margin-right: 4px; }
+.oro-saldo::before { content: "🪙 "; font-size: 1.5rem; }

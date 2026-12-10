@@ -448,7 +448,7 @@ function htmlMapa() {
     const dato = `${b.alcalde ? `👥 ${n}` : 'Libre'}${nTiendas ? ` 🏪 ${nTiendas}` : ''}${RECURSOS[b.especialidad] ? ` ${RECURSOS[b.especialidad].icono}` : ''}`;
     const anchoDato = dato.length * 5.6 + 16;
     const esquina = MAPA.punto(q, 0.9, 0.06);
-    const yoAqui = mio ? (() => { const p = MAPA.punto(q, 0.5, 0.8); return `<g class="yo-mapa" transform="translate(${(p.x - 10).toFixed(1)} ${(p.y - 26).toFixed(1)}) scale(1.25)">${Pixel.figuraG(j.aspecto, j.nombre)}</g>`; })() : '';
+    const yoAqui = mio ? (() => { const p = MAPA.punto(q, 0.5, 0.8); return `<g class="yo-mapa" transform="translate(${(p.x - 12.5).toFixed(1)} ${(p.y - 30).toFixed(1)}) scale(0.78)">${Pixel.figuraG(j.aspecto, j.nombre)}</g>`; })() : '';
     const etiqueta = `${b.nombre}. ${b.alcalde ? `Alcalde: ${nombreDe(b.alcalde) || '—'}` : 'Sin adjudicar'}. ${n} vecinos.`;
     return `
       <g class="barrio ${mio ? 'mio' : ''} ${b.alcalde ? '' : 'libre'}" data-accion="verBarrio" data-barrio="${b.id}" role="button" tabindex="0" aria-label="${esc(etiqueta)}">
@@ -505,8 +505,9 @@ function htmlCabecera() {
   return `
     ${ayuda}
     <span class="quien"><b>${esc(j.nombre)}</b><small>Nivel ${nivel(j)}</small></span>
-    <button data-accion="ir" data-pagina="vida" class="mini-avatar" aria-label="Mi vida">${Pixel.avatar(j.aspecto, j.nombre)}</button>
+    <button data-accion="ir" data-pagina="vida" class="mini-avatar" aria-label="Mi vida">${Pixel.avatar(j.aspecto, j.nombre, '', 'busto')}</button>
     <span class="monedero" title="Dinero en mano">${dinero(j.dinero)}</span>
+    ${j.oro > 0 || ciudad.prendas.some((p) => p.oro > 0) ? `<button data-accion="ir" data-pagina="vida" data-seccion="avatar" class="oro" title="Oro: para la personalización especial" aria-label="Oro: ${j.oro || 0}">🪙 ${j.oro || 0}</button>` : ''}
     <button data-accion="salir" class="plano mini salir" aria-label="${SOLO ? 'Salir al menú' : 'Cerrar sesión'}">${SOLO ? 'Menú' : 'Salir'}</button>`;
 }
 

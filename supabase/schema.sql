@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 5: correcciones sobre la versión 4).
+-- Ciudad de Barrios: base de datos completa (versión 6: oro y personalización de pago).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -168,6 +168,18 @@ create table if not exists public.prendas (
   precio int  not null
 );
 
+-- Versión 6: oro. Es una segunda moneda que no se gana jugando: solo viendo
+-- anuncios (con un tope diario) o comprando paquetes. Sirve para la
+-- personalización especial del avatar (prendas con precio en "oro").
+alter table public.jugadores add column if not exists oro          int not null default 0 check (oro >= 0);
+alter table public.jugadores add column if not exists anuncio_ts   timestamptz;
+alter table public.jugadores add column if not exists anuncios_dia date;
+alter table public.jugadores add column if not exists anuncios_hoy int not null default 0;
+alter table public.prendas add column if not exists oro int not null default 0;
+alter table public.prendas drop constraint if exists prendas_ranura_check;
+alter table public.prendas add constraint prendas_ranura_check
+  check (ranura in ('gorro', 'torso', 'gafas', 'casa', 'pelo', 'espalda', 'mascota', 'efecto'));
+
 -- =====================================================================
 -- Permisos: todo el mundo puede LEER la ciudad; nadie puede escribir
 -- directamente en las tablas. Los cambios solo se hacen con las
@@ -256,6 +268,31 @@ insert into public.prendas (id, ranura, nombre, precio) values
   ('piscina',   'casa',  'Piscina',            700)
 on conflict (id) do update set
   ranura = excluded.ranura, nombre = excluded.nombre, precio = excluded.precio;
+
+-- Personalización especial: se paga con oro
+insert into public.prendas (id, ranura, nombre, precio, oro) values
+  ('tupe',       'pelo',    'Tupé',               0, 15),
+  ('mono',       'pelo',    'Moño',               0, 15),
+  ('punta',      'pelo',    'Pelo de punta',      0, 20),
+  ('melena',     'pelo',    'Melena larga',       0, 25),
+  ('orejas',     'gorro',   'Orejas de gato',     0, 25),
+  ('chistera',   'gorro',   'Chistera',           0, 30),
+  ('halo',       'gorro',   'Halo',               0, 50),
+  ('kimono',     'torso',   'Kimono',             0, 35),
+  ('superheroe', 'torso',   'Traje de superhéroe', 0, 40),
+  ('armadura',   'torso',   'Armadura',           0, 60),
+  ('monoculo',   'gafas',   'Monóculo',           0, 20),
+  ('visor',      'gafas',   'Visor futurista',    0, 25),
+  ('capa',       'espalda', 'Capa',               0, 30),
+  ('cohete',     'espalda', 'Mochila cohete',     0, 60),
+  ('alas',       'espalda', 'Alas',               0, 80),
+  ('perro',      'mascota', 'Perro',              0, 50),
+  ('gato',       'mascota', 'Gato',               0, 50),
+  ('dragon',     'mascota', 'Dragón',             0, 90),
+  ('neon',       'efecto',  'Contorno de neón',   0, 80),
+  ('aura',       'efecto',  'Aura dorada',        0, 100)
+on conflict (id) do update set
+  ranura = excluded.ranura, nombre = excluded.nombre, precio = excluded.precio, oro = excluded.oro;
 
 insert into public.mercado (recurso, base, stock) values
   ('alimentos', 4, 100), ('materiales', 8, 100), ('bienes', 20, 100)
@@ -1201,9 +1238,70 @@ begin
   select * into p from public.prendas where id = p_id;
   if not found then raise exception 'Eso no está en el catálogo.'; end if;
   if p.id = any (j.armario) then raise exception 'Ya lo tienes.'; end if;
+  if p.oro > 0 then
+    if j.oro < p.oro then raise exception 'Cuesta % de oro y tienes %.', p.oro, j.oro; end if;
+    update public.jugadores set oro = oro - p.oro, armario = array_append(armario, p.id) where id = j.id;
+    return;
+  end if;
   if j.dinero < p.precio then raise exception 'Cuesta % ¤ y no te llega.', p.precio; end if;
   update public.jugadores set dinero = dinero - p.precio, armario = array_append(armario, p.id) where id = j.id;
   update public.barrios set fondos = fondos + p.precio / 2 where id = j.barrio;
+end $$;
+
+-- ---------- Oro ----------
+-- Premio por ver un anuncio. La web solo lo pide cuando el anuncio se ha visto
+-- entero; aquí se limita a 6 al día y uno cada 2 minutos para que no se abuse.
+create or replace function public.premio_anuncio()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j     public.jugadores := privado.jugador_actual();
+  v_hoy date := (now() at time zone 'utc')::date;
+  v_n   int;
+begin
+  v_n := case when j.anuncios_dia = v_hoy then j.anuncios_hoy else 0 end;
+  if v_n >= 6 then raise exception 'Ya has visto todos los anuncios de hoy. Mañana habrá más.'; end if;
+  if j.anuncio_ts is not null and now() - j.anuncio_ts < interval '2 minutes' then
+    raise exception 'Espera un par de minutos antes del siguiente anuncio.';
+  end if;
+  update public.jugadores
+     set oro = oro + 5, anuncio_ts = now(), anuncios_dia = v_hoy, anuncios_hoy = v_n + 1
+   where id = j.id;
+  return 5;
+end $$;
+
+-- Abono de un paquete de oro comprado. NO se puede llamar desde la web: solo
+-- desde el servidor de pagos (rol service_role), que la invoca cuando el cobro
+-- está confirmado. "p_ref" es el identificador del pago: si se repite el
+-- aviso del mismo pago, no se abona dos veces.
+create table if not exists privado.pagos (
+  ref      text primary key,
+  jugador  uuid not null,
+  oro      int  not null check (oro > 0),
+  t        timestamptz not null default now()
+);
+create or replace function public.abonar_oro(p_jugador uuid, p_oro int, p_ref text)
+returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if p_oro is null or p_oro < 1 or p_oro > 100000 or coalesce(btrim(p_ref), '') = '' then
+    raise exception 'Abono no válido.';
+  end if;
+  if not exists (select 1 from public.jugadores where id = p_jugador) then
+    raise exception 'Ese jugador no existe.';
+  end if;
+  insert into privado.pagos (ref, jugador, oro) values (p_ref, p_jugador, p_oro) on conflict (ref) do nothing;
+  if not found then return false; end if;
+  update public.jugadores set oro = oro + p_oro where id = p_jugador;
+  return true;
+end $$;
+revoke all on function public.abonar_oro(uuid, int, text) from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.abonar_oro(uuid, int, text) to service_role;
+  end if;
 end $$;
 
 -- Guardar el aspecto del avatar y de la casa. Los colores y los estilos
@@ -1224,7 +1322,8 @@ begin
   for r in select key, value from jsonb_each(p_aspecto) loop
     if r.key not in ('piel', 'pelo', 'pelo_color', 'torso', 'torso_color', 'pantalon_color', 'zapatos_color',
                      'gorro', 'gorro_color', 'gafas', 'vehiculo', 'vehiculo_color',
-                     'pared', 'tejado', 'puerta', 'extras') then
+                     'pared', 'tejado', 'puerta', 'extras',
+                     'ojos_color', 'cara', 'expresion', 'espalda', 'espalda_color', 'mascota', 'efecto') then
       raise exception 'Aspecto no válido.';
     end if;
     if r.key = 'extras' then
@@ -1651,7 +1750,7 @@ begin
     'extraer(text)', 'fabricar(text)', 'vender_central(text, int)', 'comprar_central(text)',
     'poner_venta(text, int, int)', 'retirar_venta(text)', 'comprar_articulo(uuid, text)',
     'delinquir(text)', 'fianza()', 'abogado()',
-    'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()'
+    'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()', 'premio_anuncio()'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);

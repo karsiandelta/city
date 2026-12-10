@@ -74,6 +74,21 @@ const accionesExtra = {
     await rpc('comprar_prenda', { p_id: d.id });
     avisar('¡Tuyo! Ya puedes ponértelo.');
   },
+  // Oro: ver un anuncio con premio o ir a la página de pago de un paquete
+  async verAnuncio() {
+    if (SOLO || typeof ORO.anuncio !== 'function') { avisar('Los anuncios con premio todavía no están activados.'); return; }
+    let visto = false;
+    try { visto = await ORO.anuncio(); } catch (e) { visto = false; }
+    if (!visto) { avisar('El anuncio no se ha visto entero: no hay premio.'); return; }
+    const n = await rpc('premio_anuncio');
+    avisar(`¡Gracias! +${n} de oro.`);
+  },
+  comprarOro(_, d) {
+    const p = ORO.paquetes[Number(d.id)];
+    if (SOLO || !p || !p.enlace) { avisar('La compra de oro todavía no está activada.'); return; }
+    window.open(`${p.enlace}${p.enlace.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(usuario.id)}`, '_blank', 'noopener');
+    avisar('Cuando termines el pago, el oro aparecerá en tu cuenta en unos segundos.');
+  },
   // Cambiar una parte del aspecto (color, estilo, prenda o vehículo)
   async aspecto(_, d) {
     const j = yo();
@@ -148,7 +163,7 @@ function htmlResumen(j, b) {
 function htmlAvatar(j) {
   const a = Pixel.completo(j.aspecto, j.nombre);
   const armario = new Set(j.armario || []);
-  const prendas = (ranura) => ciudad.prendas.filter((p) => p.ranura === ranura).sort((x, y) => x.precio - y.precio);
+  const prendas = (ranura) => ciudad.prendas.filter((p) => p.ranura === ranura).sort((x, y) => (x.oro || 0) - (y.oro || 0) || x.precio - y.precio);
 
   const colores = (clave, paleta, nombre) => `<div class="opciones" role="group" aria-label="${nombre}">
     ${paleta.map((c) => `<button data-accion="aspecto" data-clave="${clave}" data-valor="${c}" class="muestra ${a[clave] === c ? 'elegida' : ''}"
@@ -161,8 +176,27 @@ function htmlAvatar(j) {
       `<button data-accion="aspecto" data-clave="${clave}" data-valor="${id}" class="opcion ${a[clave] === id ? 'elegida' : ''}">${nombre}</button>`).join('')}
     ${prendas(ranura).map((p) => (armario.has(p.id)
       ? `<button data-accion="aspecto" data-clave="${clave}" data-valor="${p.id}" class="opcion ${a[clave] === p.id ? 'elegida' : ''}">${esc(p.nombre)}</button>`
-      : `<button data-accion="comprarPrenda" data-id="${p.id}" class="opcion comprar" ${j.dinero < p.precio ? 'disabled' : ''}>${esc(p.nombre)} <small>${dinero(p.precio)}</small></button>`)).join('')}
+      : p.oro > 0
+        ? `<button data-accion="comprarPrenda" data-id="${p.id}" class="opcion comprar de-oro" ${(j.oro || 0) < p.oro ? 'disabled' : ''} title="${(j.oro || 0) < p.oro ? `Te faltan ${p.oro - (j.oro || 0)} de oro` : 'Comprar con oro'}">${esc(p.nombre)} <small>${p.oro} 🪙</small></button>`
+        : `<button data-accion="comprarPrenda" data-id="${p.id}" class="opcion comprar" ${j.dinero < p.precio ? 'disabled' : ''}>${esc(p.nombre)} <small>${dinero(p.precio)}</small></button>`)).join('')}
   </div>`;
+
+  // Cómo conseguir oro. Hasta que se configuren los anuncios y los pagos (config.js) sale como "Próximamente".
+  const hayAnuncios = !SOLO && typeof ORO.anuncio === 'function';
+  const hoy = new Date().toISOString().slice(0, 10);
+  const vistos = j.anuncios_dia === hoy ? (j.anuncios_hoy || 0) : 0;
+  const hayOro = ciudad.prendas.some((p) => p.oro > 0);
+  const panelOro = !hayOro ? '' : `
+    <h3 class="titulo-seccion">🪙 Oro</h3>
+    <div class="tarjeta ajustes panel-oro">
+      <p class="oro-saldo"><strong>${j.oro || 0}</strong> de oro</p>
+      <p class="nota">El oro sirve para la personalización especial (lo que lleva 🪙). No se gana jugando: solo viendo anuncios o comprando paquetes. No da ventajas en el juego: es solo estética.</p>
+      ${SOLO ? '<p class="nota">En el modo de un jugador no hay anuncios ni compras: el oro solo se consigue en el modo en línea.</p>' : `
+      <div class="opciones">
+        <button data-accion="verAnuncio" ${hayAnuncios && vistos < 6 ? '' : 'disabled'}>📺 Ver un anuncio <small>+5 🪙${hayAnuncios ? ` · ${6 - vistos} hoy` : ' · próximamente'}</small></button>
+        ${ORO.paquetes.map((p, i) => `<button data-accion="comprarOro" data-id="${i}" class="plano" ${p.enlace ? '' : 'disabled'}>${p.oro} 🪙 <small>${p.enlace ? esc(p.precio) : 'próximamente'}</small></button>`).join('')}
+      </div>`}
+    </div>`;
 
   const misVehiculos = VEHICULOS.filter((v) => tengo(v) > 0);
   const nivelCasa = j.casa_nivel || 0;
@@ -174,18 +208,26 @@ function htmlAvatar(j) {
         ${Pixel.escena(j)}
         <div class="editor-avatar">${Pixel.avatar(j.aspecto, j.nombre)}</div>
       </div>
-      <p class="nota">Los colores y los estilos básicos son gratis. Lo que lleva precio se compra una vez y es tuyo para siempre. Tus vecinos te ven así en la calle del barrio.</p>
+      <p class="nota">Los colores y los estilos básicos son gratis. Lo que lleva precio se compra una vez y es tuyo para siempre: con ¤ lo normal y con 🪙 lo especial. Tus vecinos te ven así en la calle del barrio.</p>
     </div>
+    ${panelOro}
 
     <h3 class="titulo-seccion">🧑 Tu avatar</h3>
     <div class="tarjeta ajustes">
       <h4>Piel</h4>${colores('piel', Pixel.PALETAS.piel, 'Piel')}
-      <h4>Peinado</h4>${estilos('pelo', Pixel.ESTILOS.pelo, '—')}${colores('pelo_color', Pixel.PALETAS.pelo, 'Color de pelo')}
+      <h4>Ojos</h4>${colores('ojos_color', Pixel.PALETAS.ojos, 'Color de ojos')}
+      <h4>Expresión</h4>${estilos('expresion', Pixel.ESTILOS.expresion, '—')}
+      <h4>Peinado</h4>${estilos('pelo', Pixel.ESTILOS.pelo, 'pelo')}${colores('pelo_color', Pixel.PALETAS.pelo, 'Color de pelo')}
+      <h4>Barba y bigote</h4>${estilos('cara', Pixel.ESTILOS.cara, '—', 'Afeitado')}
       <h4>Parte de arriba</h4>${estilos('torso', Pixel.ESTILOS.torso, 'torso')}${colores('torso_color', Pixel.PALETAS.ropa, 'Color de la parte de arriba')}
       <h4>Pantalón</h4>${colores('pantalon_color', Pixel.PALETAS.ropa, 'Color del pantalón')}
       <h4>Zapatos</h4>${colores('zapatos_color', Pixel.PALETAS.ropa, 'Color de los zapatos')}
       <h4>Gorro</h4>${estilos('gorro', {}, 'gorro', 'Ninguno')}${colores('gorro_color', Pixel.PALETAS.ropa, 'Color del gorro')}
       <h4>Gafas</h4>${estilos('gafas', {}, 'gafas', 'Ninguna')}
+      ${hayOro ? `
+      <h4>A la espalda</h4>${estilos('espalda', {}, 'espalda', 'Nada')}${a.espalda === 'capa' ? colores('espalda_color', Pixel.PALETAS.ropa, 'Color de la capa') : ''}
+      <h4>Mascota</h4>${estilos('mascota', {}, 'mascota', 'Ninguna')}
+      <h4>Efecto</h4>${estilos('efecto', {}, 'efecto', 'Ninguno')}` : ''}
     </div>
 
     <h3 class="titulo-seccion">🛴 Tu vehículo</h3>

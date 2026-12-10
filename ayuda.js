@@ -64,9 +64,12 @@ function htmlAyuda() {
   const tablaGolpes = tabla(['Golpe', 'Nivel', 'Fama mínima', 'Energía', 'Éxito', 'Botín', 'Si te pillan'], Object.values(GOLPES).map((g) =>
     [`${g.icono} ${g.nombre}`, g.nivel, g.fama, `−${g.energia} ⚡`, `${g.exito} %`, `${g.botin} ¤`, `${g.carcel} min y hasta ${d(g.multa)}`]));
 
-  const tablaPrendas = ciudad.prendas.length ? tabla(['Artículo', 'Tipo', 'Precio'], [...ciudad.prendas].sort((a, b) => a.precio - b.precio).map((p) =>
+  const tablaPrendas = ciudad.prendas.length ? tabla(['Artículo', 'Tipo', 'Precio'], ciudad.prendas.filter((p) => !(p.oro > 0)).sort((a, b) => a.precio - b.precio).map((p) =>
     [esc(p.nombre), { gorro: 'Cabeza', torso: 'Ropa', gafas: 'Gafas', casa: 'Para la casa' }[p.ranura] || p.ranura, d(p.precio)])) : '';
 
+  const RANURAS = { gorro: 'Cabeza', torso: 'Ropa', gafas: 'Gafas', casa: 'Para la casa', pelo: 'Peinado', espalda: 'A la espalda', mascota: 'Mascota', efecto: 'Efecto' };
+  const tablaOro = ciudad.prendas.some((p) => p.oro > 0) ? tabla(['Artículo', 'Tipo', 'Precio'], ciudad.prendas.filter((p) => p.oro > 0).sort((a, b) => a.oro - b.oro).map((p) =>
+    [esc(p.nombre), RANURAS[p.ranura] || p.ranura, `${p.oro} 🪙`])) : '';
   const tablaEventos = tabla(['Evento', 'Efecto en ese barrio durante el día'], Object.values(EVENTOS).map((e) => [`${e.icono} ${e.nombre}`, e.efecto]));
 
   const temas = [
@@ -76,7 +79,7 @@ function htmlAyuda() {
       ['¿Cómo empiezo?', `<ol><li>Crea una cuenta con email y contraseña (o pulsa «Jugar en solitario»).</li><li>Elige un nombre de 3 a 16 letras. Es único y no se puede cambiar después.</li><li>Empiezas con <strong>${d(100)}</strong>, 60 de energía, 60 de felicidad y nivel 1.</li></ol>
         <p>Lo primero que conviene hacer: <strong>alquilar un piso</strong> (${d(20)}), <strong>pedir un puesto de trabajo</strong> y <strong>trabajar turnos</strong>. Cuando te quedes sin energía, come algo en el Mercado o espera a que se recupere sola.</p>`],
       ['¿Qué barrio me toca?', `<p>Mientras queden barrios sin alcalde, se te adjudica el siguiente libre y <strong>tú eres su alcalde</strong>. Cuando los 12 tienen alcalde, los nuevos jugadores eligen a cuál unirse como vecinos.</p>`],
-      ['¿Es gratis? ¿Hay compras con dinero real?', `<p>Es gratis y no hay compras de ningún tipo. La moneda del juego (¤) solo se gana jugando.</p>`],
+      ['¿Es gratis? ¿Hay compras con dinero real?', `<p>Jugar es gratis y todo lo que afecta al juego (dinero, trabajo, casas, tiendas, industria…) se consigue solo jugando. Lo único de pago es el <strong>oro 🪙</strong>, que sirve exclusivamente para personalización especial del avatar y no da ninguna ventaja.</p>`],
       ['¿Qué significa cada pestaña?', lista([
         '<strong>Ciudad</strong>: el mapa con los 12 barrios. Toca uno para visitarlo.',
         '<strong>Barrio</strong>: tu barrio: sus edificios (Lugares), las tiendas de vecinos y la gente con su chat.',
@@ -162,8 +165,10 @@ function htmlAyuda() {
       ['¿A quién robo?', `<p>A nadie en concreto: no se puede robar a otros jugadores. La única excepción es «robar en un comercio», que saca el botín de los fondos de tu propio barrio.</p>`],
     ]],
     ['🧑‍🎨', 'Avatar y ropa', [
-      ['¿Cómo cambio mi personaje?', `<p>En <strong>Mi vida → Avatar y casa</strong> (o tocando tu cara arriba). Cambiar piel, peinado y colores es gratis. Tu avatar se ve en el chat, en la lista de vecinos y en el mapa.</p>`],
-      ['¿Qué se puede comprar?', `${tablaPrendas}<p>Se compra una vez y es tuyo para siempre; puedes ponértelo y quitártelo cuando quieras. La mitad del precio va a los fondos del barrio.</p>`],
+      ['¿Cómo cambio mi personaje?', `<p>En <strong>Mi vida → Avatar y casa</strong> (o tocando tu cara arriba). Cambiar piel, ojos, expresión, peinado, barba y colores es gratis. Tu avatar se ve en el chat, en la lista de vecinos y en el mapa.</p>`],
+      ['¿Qué se puede comprar con dinero del juego?', `${tablaPrendas}<p>Se compra una vez y es tuyo para siempre; puedes ponértelo y quitártelo cuando quieras. La mitad del precio va a los fondos del barrio.</p>`],
+      ['¿Qué es el oro 🪙 y cómo se consigue?', `<p>Es una segunda moneda para la <strong>personalización especial</strong>: peinados, trajes, alas, capas, mascotas y efectos. <strong>No se gana jugando</strong>: solo viendo anuncios (+5 de oro por anuncio, hasta 6 al día) o comprando paquetes con dinero real. Es solo estética: no da energía, dinero ni ventajas. Tu oro y las opciones están en <strong>Mi vida → Avatar y casa</strong>.</p><p>Si ves «próximamente» en los botones, es que los anuncios o los pagos aún no están activados. En el modo de un jugador no hay oro.</p>`],
+      ['¿Qué se puede comprar con oro?', `${tablaOro}<p>Como el resto de prendas, se compra una vez y es tuyo para siempre. El oro no se puede pasar a otros jugadores ni cambiar por dinero del juego.</p>`],
     ]],
     ['🏦', 'Banco y pagos', [
       ['¿Para qué sirve el banco?', `<p>En <strong>Mi vida → Banco</strong>. Lo que ingresas da un <strong>2 % de interés al día</strong> (máximo ${d(50)} diarios) y está a salvo de las multas. Ingresar y retirar es gratis e inmediato. Para pagar cualquier cosa necesitas el dinero en mano.</p>`],
