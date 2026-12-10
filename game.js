@@ -688,7 +688,7 @@ function htmlZona(clave, b, esMio, soyAlcalde) {
     <article class="tarjeta solar">
       <h4><span class="edificio-icono">${Pixel.edificio('solar')}</span>${libres} ${libres === 1 ? 'solar libre' : 'solares libres'}</h4>
       ${soyAlcalde ? `<div class="obras">${opciones.map(([tipo, t]) =>
-        `<button data-accion="construir" data-tipo="${tipo}" class="plano"><span class="obra-dibujo">${Pixel.edificio(tipo)}</span>${t.nombre}<small>${dinero(t.coste)} + ${t.mat} 🧱</small></button>`).join('')}</div>`
+        `<button data-accion="construir" data-tipo="${tipo}" class="plano obra"><span class="obra-dibujo">${Pixel.edificio(tipo)}</span>${t.nombre}<small>${dinero(t.coste)} + ${t.mat} 🧱</small><span class="obra-info" role="tooltip"><b>${t.nombre}</b>${infoObra(tipo).map((x) => `<span>${x}</span>`).join('')}</span></button>`).join('')}</div>`
         : '<p class="nota">El alcalde puede construir aquí.</p>'}
     </article>` : '';
   return `

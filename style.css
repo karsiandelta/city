@@ -480,3 +480,21 @@ td:nth-child(n+3), th:nth-child(n+3) { font-variant-numeric: tabular-nums; }
 .respuesta li + li { margin-top: 4px; }
 .respuesta table { font-size: .86rem; }
 .respuesta .mini-sprite { width: 24px; height: 23px; vertical-align: middle; }
+
+/* ---------- Información de cada obra ---------- */
+.obras .obra { position: relative; }
+.obra-info { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; font-weight: 400; line-height: 1.3; color: var(--suave); white-space: normal; }
+.obra-info b { display: none; }
+/* Con ratón: bocadillo flotante al pasar por encima o al llegar con el teclado */
+@media (hover: hover) {
+  .obra-info {
+    display: none; position: absolute; z-index: 30; left: 0; bottom: calc(100% + 8px); width: max(100%, 270px); max-width: 80vw;
+    padding: 10px 12px; gap: 5px; font-size: .85rem; color: #fff; background: #142033;
+    border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); pointer-events: none; text-align: left;
+  }
+  .obra-info b { display: block; font: 700 1.05rem var(--titulos); color: var(--albero); }
+  .obra-info::after { content: ""; position: absolute; left: 22px; top: 100%; border: 7px solid transparent; border-top-color: #142033; }
+  .obra:hover .obra-info, .obra:focus-visible .obra-info { display: flex; }
+  .obras .obra:nth-child(even) .obra-info { left: auto; right: 0; }
+  .obras .obra:nth-child(even) .obra-info::after { left: auto; right: 22px; }
+}

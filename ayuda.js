@@ -3,17 +3,34 @@
 // Preguntas frecuentes. Las cifras salen de las mismas tablas que usa el
 // juego (game.js, vida.js y los datos cargados) para que no se queden viejas.
 
+// Puesto de trabajo de cada edificio: nombre, sueldo base y plazas (igual que privado.tipos() en la base de datos)
+const PUESTOS = {
+  tienda: ['Dependiente', 30, 3], bar: ['Camarero', 32, 3], cine: ['Taquillero', 36, 2], gimnasio: ['Monitor', 44, 2],
+  granja: ['Agricultor', 35, 5], fabrica: ['Operario', 40, 5], taller: ['Artesano', 45, 5], oficina: ['Administrativo', 70, 5],
+  mina: ['Minero', 48, 4], planta: ['Técnico', 54, 4], montaje: ['Montador', 60, 4], parque: ['Jardinero', 28, 2],
+  escuela: ['Profesor', 62, 2], biblioteca: ['Bibliotecario', 46, 2], clinica: ['Médico', 88, 2],
+};
+
+// Lo que aporta un edificio al barrio, para mostrarlo antes de construirlo
+function infoObra(tipo) {
+  const t = TIPOS[tipo], p = PUESTOS[tipo], l = [];
+  if (tipo === 'vivienda') l.push('🏠 6 pisos de alquiler a 20 ¤ al día', '⚡ Quien vive aquí tiene 100 de energía máxima en vez de 60', '💰 Los alquileres van a los fondos del barrio');
+  if (tipo === 'tienda') l.push('🛒 Los vecinos compran pan, café, menú, ropa y muebles', '💰 La mitad de cada venta va a los fondos del barrio');
+  if (t.actividad) l.push(`✨ ${t.actividad.boton}: ${t.actividad.efecto}`
+    + ` (${[t.actividad.precio ? dinero(t.actividad.precio) : '', t.actividad.energia ? `${t.actividad.energia} ⚡` : ''].filter(Boolean).join(' y ') || 'gratis'})`);
+  if (t.actividad && t.actividad.precio) l.push('💰 La mitad de lo que se paga va a los fondos del barrio');
+  if (t.produce) l.push(`📦 Cada turno trabajado da +${t.base} ${RECURSOS[t.produce].icono} al almacén${tipo === 'taller' ? ' (gasta 2 🧱)' : ''}`, '⭐ Un 50 % más si es la especialidad del barrio');
+  if (t.industria) l.push(`⚙️ ${t.industria}`);
+  if (tipo === 'oficina') l.push('💼 No produce nada, pero da los empleos mejor pagados de la industria');
+  if (p) l.push(`👷 Empleo: ${p[2]} plazas de ${p[0].toLowerCase()} a ${dinero(p[1])} por turno${t.nivel > 1 ? ` (pide nivel ${t.nivel})` : ''}`);
+  return l;
+}
+
 function htmlAyuda() {
   const tabla = (cab, filas) => `<div class="tabla-marco"><table><thead><tr>${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead>
     <tbody>${filas.map((f) => `<tr>${f.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const lista = (xs) => `<ul>${xs.map((x) => `<li>${x}</li>`).join('')}</ul>`;
   const d = (n) => dinero(n);
-  const PUESTOS = {
-    tienda: ['Dependiente', 30, 3], bar: ['Camarero', 32, 3], cine: ['Taquillero', 36, 2], gimnasio: ['Monitor', 44, 2],
-    granja: ['Agricultor', 35, 5], fabrica: ['Operario', 40, 5], taller: ['Artesano', 45, 5], oficina: ['Administrativo', 70, 5],
-    mina: ['Minero', 48, 4], planta: ['Técnico', 54, 4], montaje: ['Montador', 60, 4], parque: ['Jardinero', 28, 2],
-    escuela: ['Profesor', 62, 2], biblioteca: ['Bibliotecario', 46, 2], clinica: ['Médico', 88, 2],
-  };
 
   const tablaEdificios = tabla(['Edificio', 'Zona', 'Cuesta', 'Para qué sirve'], Object.entries(TIPOS).map(([k, t]) => [
     `${Pixel.edificio(k, 'mini-sprite')} ${t.nombre}`, ZONAS[t.zona].nombre.replace('Zona ', ''), `${d(t.coste)} + ${t.mat} 🧱`,
