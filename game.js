@@ -38,6 +38,9 @@ const TIPOS = {
   fabrica: { zona: 'industrial', icono: '🏭', nombre: 'Fábrica', coste: 500, mat: 10, produce: 'materiales', base: 3 },
   taller: { zona: 'industrial', icono: '🔧', nombre: 'Taller', coste: 500, mat: 12, produce: 'bienes', base: 2 },
   oficina: { zona: 'industrial', icono: '🏢', nombre: 'Oficina', coste: 800, mat: 20, nivel: 3 },
+  mina: { zona: 'industrial', icono: '⛏️', nombre: 'Mina', coste: 600, mat: 15, industria: 'Aquí se extrae mineral: hierro, cobre y silicio.' },
+  planta: { zona: 'industrial', icono: '🏗️', nombre: 'Planta', coste: 700, mat: 18, nivel: 2, industria: 'Convierte el mineral en piezas: acero, cable y chips.' },
+  montaje: { zona: 'industrial', icono: '🛠️', nombre: 'Montaje', coste: 900, mat: 22, nivel: 3, industria: 'Monta productos terminados: ordenadores, móviles y vehículos.' },
   parque: { zona: 'verde', icono: '🌳', nombre: 'Parque', coste: 200, mat: 5,
     actividad: { texto: 'Un paseo al aire libre', efecto: '+10 😊', boton: 'Pasear', energia: 5 } },
   escuela: { zona: 'verde', icono: '🎓', nombre: 'Escuela', coste: 600, mat: 15, nivel: 4,
@@ -51,7 +54,7 @@ const TIPOS = {
 const ZONAS = {
   residencial: { nombre: 'Zona residencial', solares: 4, color: '#f3dcae' },
   comercial: { nombre: 'Zona comercial', solares: 6, color: '#f5bfa6' },
-  industrial: { nombre: 'Zona industrial', solares: 5, color: '#cbc7d3' },
+  industrial: { nombre: 'Zona industrial', solares: 7, color: '#cbc7d3' },
   verde: { nombre: 'Zona verde y servicios', solares: 4, color: '#b8dc9e' },
 };
 
@@ -69,6 +72,8 @@ const ENCARGOS = {
   pesca: { icono: '🎣', nombre: 'Pescar en el río', energia: 20, paga: 8, extra: '+3 🌾 al barrio' },
   chatarra: { icono: '♻️', nombre: 'Recoger chatarra', energia: 20, paga: 9, extra: '+2 🧱 al barrio' },
   clases: { icono: '📝', nombre: 'Clases particulares', energia: 20, paga: 28, nivel: 3 },
+  programar: { icono: '💻', nombre: 'Programar por encargo', energia: 20, paga: 45, nivel: 3, extra: 'pide un ordenador' },
+  comunidad: { icono: '🧹', nombre: 'Servicio comunitario', energia: 20, paga: 0, extra: '−5 de fama criminal' },
 };
 
 const ICONO_PRODUCTO = { 1: '🥖', 2: '☕', 3: '🍲', 4: '👕', 5: '🛋️', 6: '🍦', 7: '🍕', 8: '🎂', 9: '📖', 10: '🧸', 11: '👟', 12: '🎮' };
@@ -76,11 +81,13 @@ const ICONOS_TIENDA = ['🏪', '🥖', '☕', '🍕', '🍦', '🎂', '👗', '�
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-let ciudad = { barrios: [], edificios: [], jugadores: [], productos: [], registro: [], mercado: [], mensajes: [], tiendas: [], ofertas: [] };
+let ciudad = { barrios: [], edificios: [], jugadores: [], productos: [], registro: [], mercado: [], mensajes: [], tiendas: [], ofertas: [],
+  articulos: [], inventario: [], anuncios: [], prendas: [] };
 let usuario = null;                              // cuenta con sesión iniciada (o null)
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+let sinV4 = false;                               // faltan industria, crimen y avatares (versión 4)
 let dbVieja = false;                             // falta ejecutar la última versión de schema.sql
 
 // ---------- Utilidades ----------
@@ -123,7 +130,7 @@ const miTienda = () => (yo() ? ciudad.tiendas.find((t) => t.dueno === yo().id) :
 const ofertasDe = (t) => ciudad.ofertas.filter((o) => o.tienda === t.id);
 const productoPorId = (id) => ciudad.productos.find((p) => p.id === id);
 const barriosLibres = () => ciudad.barrios.filter((b) => !b.alcalde);
-const energiaMax = (j) => (j.casa ? CFG.energiaConCasa : CFG.energiaSinCasa) + (j.forma || 0);
+const energiaMax = (j) => (j.casa ? CFG.energiaConCasa + 5 * (j.casa_nivel || 0) : CFG.energiaSinCasa) + (j.forma || 0);
 const nivel = (j) => Math.min(10, 1 + Math.floor((j.xp || 0) / 100));
 const esBasico = (p) => (p.basico === undefined ? p.id <= 5 : p.basico);
 
@@ -201,8 +208,13 @@ async function cargar() {
     sb.from('ofertas').select('*'),
   ]);
   dbVieja = !!(rt.error || ro.error);
+  // Industria, crimen y avatares llegaron en la versión 4
+  const v4 = await Promise.all(['articulos', 'inventario', 'anuncios', 'prendas'].map((t) => sb.from(t).select('*')));
+  sinV4 = v4.some((r) => r.error);
+  const [articulos, inventario, anuncios, prendas] = v4.map((r) => (sinV4 ? [] : r.data));
   ciudad = { barrios, edificios, jugadores, productos, registro, mercado, mensajes,
-    tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data };
+    tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
+    articulos, inventario, anuncios, prendas };
 }
 
 async function rpc(nombre, args) {
@@ -246,7 +258,7 @@ const acciones = {
     avisar(b.alcalde === j.id ? `Se te ha adjudicado ${b.nombre}. ¡Eres su alcalde!` : `Bienvenido a ${b.nombre}.`);
   },
 
-  ir(_, d) { vista = { pagina: d.pagina, barrio: d.pagina === 'barrio' && yo() ? yo().barrio : null, seccion: 'lugares' }; },
+  ir(_, d) { vista = { pagina: d.pagina, barrio: d.pagina === 'barrio' && yo() ? yo().barrio : null, seccion: d.seccion || 'lugares' }; },
   verBarrio(_, d) { vista = { pagina: 'barrio', barrio: Number(d.barrio), seccion: 'lugares' }; },
   seccion(_, d) { vista.seccion = d.seccion; },
 
@@ -327,6 +339,7 @@ const acciones = {
     avisar(`Comprado: ${productoPorId(Number(d.producto)).nombre}.`);
   },
 };
+Object.assign(acciones, accionesExtra);
 const SOLO_VISTA = ['ir', 'verBarrio', 'seccion'];
 
 // ---------- Mapa de la ciudad ----------
@@ -436,8 +449,9 @@ function htmlCabecera() {
   if (!j) return '<button data-accion="salir" class="plano mini">Salir</button>';
   return `
     <span class="quien"><b>${esc(j.nombre)}</b><small>Nivel ${nivel(j)}</small></span>
+    <button data-accion="ir" data-pagina="vida" class="mini-avatar" aria-label="Mi vida">${Pixel.avatar(j.aspecto, j.nombre)}</button>
     <span class="monedero" title="Dinero en mano">${dinero(j.dinero)}</span>
-    <button data-accion="salir" class="plano mini" aria-label="Cerrar sesión">Salir</button>`;
+    <button data-accion="salir" class="plano mini salir" aria-label="Cerrar sesión">Salir</button>`;
 }
 
 function medidor(icono, nombre, valor, max, clase, texto) {
@@ -580,6 +594,9 @@ function htmlEdificio(e, b, esMio) {
             : `<span>${dinero(precio)}</span>`}</li>`;
       }).join('')}
     </ul>`;
+  } else if (t.industria) {
+    cuerpo = `<p>${esc(t.industria)}</p>
+      ${esMio ? '<button data-accion="ir" data-pagina="vida" data-seccion="industria" class="plano">Ir a la industria</button>' : ''}`;
   } else if (t.actividad) {
     const a = t.actividad;
     cuerpo = `
@@ -598,7 +615,8 @@ function htmlZona(clave, b, esMio, soyAlcalde) {
   const edificios = edificiosDe(b).filter((e) => TIPOS[e.tipo] && TIPOS[e.tipo].zona === clave);
   const libres = Math.max(0, z.solares - edificios.length);
   const opciones = Object.entries(TIPOS).filter(([tipo, t]) => t.zona === clave
-    && (!dbVieja || !['cine', 'gimnasio', 'biblioteca', 'clinica'].includes(tipo)));
+    && (!dbVieja || !['cine', 'gimnasio', 'biblioteca', 'clinica'].includes(tipo))
+    && (!sinV4 || !['mina', 'planta', 'montaje'].includes(tipo)));
   const solar = libres ? `
     <article class="tarjeta solar">
       <h4>🚧 ${libres} ${libres === 1 ? 'solar libre' : 'solares libres'}</h4>
@@ -632,7 +650,9 @@ function htmlTienda(t) {
         ${agotado ? '<span class="nota">Agotado</span>'
           : j ? `<button data-accion="comprarEn" data-tienda="${t.id}" data-producto="${p.id}" class="precio-boton">${dinero(o.precio)}</button>`
           : `<span>${dinero(o.precio)}</span>`}</li>`;
-    }).join('')}</ul>` : '<p class="nota">El escaparate está vacío todavía.</p>'}
+    }).join('')}</ul>` : ''}
+    ${htmlAnunciosTienda(t)}
+    ${!ofertas.length && !ciudad.anuncios.some((n) => n.tienda === t.id && n.cantidad > 0) ? '<p class="nota">El escaparate está vacío todavía.</p>' : ''}
   </article>`;
 }
 
@@ -668,6 +688,8 @@ function htmlBarrio(b) {
       : `<p class="nota vacio">Nadie ha abierto tienda en ${esc(b.nombre)} todavía.${esMio ? ' Abre la primera desde la pestaña Tiendas.' : ''}</p>`}`;
 
   const genteHtml = `
+    <h3 class="titulo-seccion">🏡 La calle del barrio</h3>
+    ${sinV4 ? `<ul class="vecinos">${gente.map((x) => `<li class="chip">${esc(x.nombre)} · Nv ${nivel(x)}</li>`).join('')}</ul>` : htmlCalle(gente, b)}
     <div class="dos-columnas">
       <section>
         <h3 class="titulo-seccion">💬 Chat del barrio</h3>
@@ -688,12 +710,7 @@ function htmlBarrio(b) {
             : '<li>Todavía no ha pasado nada.</li>'}
         </ul>
       </section>
-    </div>
-    <h3 class="titulo-seccion">👥 Vecinos</h3>
-    <ul class="vecinos">
-      ${gente.length ? gente.map((x) => `<li class="chip">${b.alcalde === x.id ? '🏛️ ' : ''}${esc(x.nombre)} · Nv ${nivel(x)}</li>`).join('')
-        : '<li class="nota">Este barrio aún no tiene vecinos.</li>'}
-    </ul>`;
+    </div>`;
 
   return `
     <section class="placa" style="--color:${esc(b.color)}">
@@ -714,99 +731,9 @@ function htmlBarrio(b) {
     ${!esMio && j ? `<p class="nota visita">Estás de visita: aquí solo puedes comprar en las tiendas de los vecinos. Para vivir y trabajar hay que mudarse.
       ${barrioPorId(j.barrio).alcalde === j.id ? '' : `<button data-accion="mudarse" data-barrio="${b.id}" class="plano">Mudarme aquí (${dinero(CFG.mudanza)})</button>`}</p>` : ''}
     <div class="segmentos" role="tablist">
-      ${pestana('lugares', 'Lugares')}${pestana('tiendas', `Tiendas de vecinos${tiendas.length ? ` (${tiendas.length})` : ''}`)}${pestana('gente', 'Chat y vecinos')}
+      ${pestana('lugares', 'Lugares')}${pestana('tiendas', `Tiendas de vecinos${tiendas.length ? ` (${tiendas.length})` : ''}`)}${pestana('gente', 'Vecinos y chat')}
     </div>
     ${seccion === 'lugares' ? lugares : seccion === 'tiendas' ? comercios : genteHtml}`;
-}
-
-// ---------- Mi vida: personaje, trabajo, encargos, suerte y banco ----------
-function htmlVida() {
-  const j = yo();
-  const b = barrioPorId(j.barrio);
-  const casa = ciudad.edificios.find((e) => e.id === j.casa);
-  const trabajo = ciudad.edificios.find((e) => e.id === j.trabajo);
-  const energia = energiaAhora(j);
-  const interes = Math.min(50, Math.floor((j.banco || 0) * 2 / 100));
-  const turnos = j.turnos || 0;
-
-  const encargos = Object.entries(ENCARGOS).map(([tipo, c]) => {
-    const neto = c.paga - Math.round(c.paga * b.impuesto / 100);
-    const bloqueado = c.nivel && nivel(j) < c.nivel;
-    return `<li>
-      <span class="encargo-icono">${c.icono}</span>
-      <span class="encargo-texto"><strong>${c.nombre}</strong>
-        <small>−${c.energia} ⚡ · +${dinero(neto)}${c.extra ? ` · ${c.extra}` : ''}${c.nivel ? ` · nivel ${c.nivel}` : ''}</small></span>
-      <button data-accion="encargo" data-tipo="${tipo}" class="plano" ${bloqueado || energia < c.energia ? 'disabled' : ''}>${bloqueado ? `Nivel ${c.nivel}` : 'Hacer'}</button>
-    </li>`;
-  }).join('');
-
-  return `
-    <section class="ficha">
-      <span class="avatar" aria-hidden="true">${esc(j.nombre.slice(0, 1).toUpperCase())}</span>
-      <div>
-        <h2>${esc(j.nombre)}</h2>
-        <p>Nivel ${nivel(j)} · vecino de ${esc(b.nombre)}${b.alcalde === j.id ? ' · 🏛️ alcalde' : ''}</p>
-        <p class="nota">💪 Forma física ${j.forma || 0}/${CFG.formaMax} · energía máxima ${energiaMax(j)}</p>
-      </div>
-    </section>
-
-    <div class="rejilla">
-      <article class="tarjeta">
-        <h3>🏠 Casa</h3>
-        ${casa ? `<p><strong>${esc(casa.nombre)}</strong> · ${dinero(casa.alquiler)} al día</p>
-          <p class="nota">Con casa tu energía llega a ${CFG.energiaConCasa}.</p>`
-          : `<p>No tienes casa.</p><p class="nota">Sin casa tu energía se queda en ${CFG.energiaSinCasa}. Alquila un piso en la zona residencial de tu barrio.</p>
-          <button data-accion="ir" data-pagina="barrio" class="plano">Buscar piso</button>`}
-      </article>
-      <article class="tarjeta">
-        <h3>💼 Trabajo</h3>
-        ${trabajo ? `<p><strong>${esc(trabajo.puesto)}</strong> en ${esc(trabajo.nombre)}</p>
-          <p class="nota">${rango(turnos)} · ${turnos} ${turnos === 1 ? 'turno' : 'turnos'} de antigüedad (+${Math.min(25, turnos)} % de sueldo, máximo 25 %)</p>
-          <div class="fila"><button data-accion="trabajar" ${energia < CFG.energiaPorTurno ? 'disabled' : ''}>Trabajar un turno · +${dinero(salarioEstimado(trabajo, j, b))}</button>
-          <button data-accion="dimitir" class="plano">Dimitir</button></div>
-          ${energia < CFG.energiaPorTurno ? `<p class="nota">Te faltan ${CFG.energiaPorTurno - energia} ⚡: come algo o espera un poco.</p>` : ''}`
-          : `<p>Estás sin empleo.</p><p class="nota">Casi todos los edificios del barrio ofrecen un puesto. Mientras tanto puedes hacer encargos.</p>
-          <button data-accion="ir" data-pagina="barrio" class="plano">Buscar trabajo</button>`}
-      </article>
-    </div>
-
-    ${dbVieja ? '' : `
-    <h3 class="titulo-seccion">🧰 Encargos sueltos</h3>
-    <p class="nota">Trabajillos sin contrato: pagan menos que un empleo, pero están siempre disponibles.</p>
-    <ul class="encargos tarjeta">${encargos}</ul>
-
-    <h3 class="titulo-seccion">🍀 Rasca de la suerte</h3>
-    <article class="tarjeta rasca">
-      <p>Cada boleto cuesta ${dinero(CFG.rasca)}. Premios de 10, 40 y hasta <strong>250 ¤</strong>.</p>
-      <button data-accion="rasca" ${j.dinero < CFG.rasca ? 'disabled' : ''}>Rascar un boleto</button>
-    </article>`}
-
-    <h3 class="titulo-seccion">🏦 Banco de la ciudad</h3>
-    <div class="rejilla">
-      <article class="tarjeta">
-        <h3>Tu cuenta</h3>
-        <p class="precio">${dinero(j.banco || 0)} <small>ahorrados</small></p>
-        <p class="nota">Interés del 2 % al día (máximo ${dinero(50)} diarios). Mañana ganarás ${dinero(interes)}. En mano tienes ${dinero(j.dinero)}.</p>
-        <form data-form="depositar" class="fila">
-          <label>Cantidad <input name="cantidad" type="number" min="1" required></label>
-          <button>Ingresar</button>
-        </form>
-        <form data-form="retirar" class="fila">
-          <label>Cantidad <input name="cantidad" type="number" min="1" required></label>
-          <button class="plano">Retirar</button>
-        </form>
-      </article>
-      <article class="tarjeta">
-        <h3>Enviar dinero</h3>
-        <p class="nota">Paga a otro jugador por lo que acordéis: un favor, una venta, una deuda…</p>
-        <form data-form="pagar" class="columna">
-          <label>Jugador <input name="nombre" list="lista-jugadores" required autocomplete="off"></label>
-          <datalist id="lista-jugadores">${ciudad.jugadores.filter((x) => x.id !== j.id).map((x) => `<option value="${esc(x.nombre)}">`).join('')}</datalist>
-          <label>Cantidad <input name="cantidad" type="number" min="1" required></label>
-          <button>Enviar</button>
-        </form>
-      </article>
-    </div>`;
 }
 
 // ---------- Tiendas de los jugadores ----------
@@ -871,6 +798,7 @@ function htmlMiTienda() {
     <h4>Escaparate</h4>
     <p class="nota">Pon precio a lo que quieras vender. La cifra gris es el precio orientativo.</p>
     <div class="escaparate">${escaparate}</div>
+    ${sinV4 ? '' : htmlVentaArticulos(t)}
     <button data-accion="cerrarTienda" class="plano peligro">Cerrar la tienda</button>
   </section>`;
 }
@@ -885,7 +813,8 @@ function htmlTiendas() {
     ${htmlMiTienda()}
     <h2 class="titulo-seccion">Tiendas de la ciudad</h2>
     ${otras.length ? `<div class="rejilla">${otras.map(htmlTienda).join('')}</div>`
-      : '<p class="nota vacio">Todavía no hay más tiendas abiertas. Cuando otros vecinos abran la suya, aparecerán aquí.</p>'}`;
+      : '<p class="nota vacio">Todavía no hay más tiendas abiertas. Cuando otros vecinos abran la suya, aparecerán aquí.</p>'}
+    ${sinV4 ? '' : htmlConcesionario()}`;
 }
 
 function htmlMercado() {
@@ -928,6 +857,7 @@ function htmlRanking() {
   const jugadores = ciudad.jugadores
     .map((x) => ({ x, p: x.dinero + (x.banco || 0) })).sort((a, c) => c.p - a.p).slice(0, 20);
   const tiendas = [...ciudad.tiendas].sort((a, c) => c.ingresos - a.ingresos).slice(0, 10);
+  const buscados = ciudad.jugadores.filter((x) => x.fama > 0).sort((a, c) => c.fama - a.fama).slice(0, 10);
   const medalla = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
   return `
     <h2 class="titulo-seccion">🏆 Barrios más prósperos</h2>
@@ -952,6 +882,14 @@ function htmlRanking() {
       <tbody>${tiendas.map((t, i) => `<tr class="${j && t.dueno === j.id ? 'mio' : ''}">
         <td>${medalla(i)}</td><td>${esc(t.icono)} ${esc(t.nombre)}</td><td>${esc(nombreDe(t.dueno) || '—')}</td>
         <td>${esc((barrioPorId(t.barrio) || {}).nombre || '')}</td><td>${t.ventas}</td><td>${dinero(t.ingresos)}</td></tr>`).join('')}</tbody>
+    </table></div>` : ''}
+    ${buscados.length ? `
+    <h2 class="titulo-seccion">🕶️ Los más buscados</h2>
+    <div class="tabla-marco"><table>
+      <thead><tr><th></th><th>Jugador</th><th>Barrio</th><th>Fama</th><th>Rango</th></tr></thead>
+      <tbody>${buscados.map((x, i) => `<tr class="${j && j.id === x.id ? 'mio' : ''}">
+        <td>${medalla(i)}</td><td>${esc(x.nombre)}</td><td>${esc((barrioPorId(x.barrio) || {}).nombre || '')}</td>
+        <td>${x.fama}</td><td>${rangoCriminal(x.fama)}</td></tr>`).join('')}</tbody>
     </table></div>` : ''}`;
 }
 
@@ -975,7 +913,9 @@ function pintar() {
   else if (!j) html = htmlCrearPersonaje();
   else {
     const b = vista.pagina === 'barrio' ? barrioPorId(vista.barrio) : null;
-    html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠️</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '') + (
+    html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠️</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>`
+      : sinV4 ? `<p class="evento"><span class="evento-icono">🛠️</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
+      + htmlCarcel(j) + (
       b ? htmlBarrio(b)
       : vista.pagina === 'vida' ? htmlVida()
       : vista.pagina === 'tiendas' ? htmlTiendas()

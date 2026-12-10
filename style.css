@@ -36,7 +36,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
 body {
   margin: 0;
   background: var(--fondo);
@@ -66,8 +66,8 @@ small { font-size: .82em; }
 .quien { display: flex; flex-direction: column; line-height: 1.1; text-align: right; min-width: 0; overflow: hidden; }
 .quien b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 520px) {
-  .quien { display: none; }
-  .placa-marca { font-size: 1rem; }
+  .quien, .top button.salir { display: none; }
+  .placa-marca { font-size: .95rem; padding: 6px 8px; }
 }
 .quien small { opacity: .8; }
 .monedero {
@@ -317,11 +317,6 @@ label { display: block; font-size: .88rem; color: var(--suave); }
 /* ---------- Mi vida ---------- */
 .ficha { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
 .ficha h2 { font-size: 2rem; }
-.avatar {
-  display: grid; place-items: center; flex: none; width: 72px; height: 72px;
-  font: 700 2.4rem/1 var(--titulos); color: #fff; background: var(--cobalto);
-  border-radius: 12px; box-shadow: inset 0 0 0 3px var(--cobalto), inset 0 0 0 5px #fff;
-}
 .encargos { list-style: none; margin: 0; padding: 4px 14px; gap: 0; }
 .encargos li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borde); }
 .encargos li:last-child { border-bottom: 0; }
@@ -366,3 +361,85 @@ td:nth-child(n+3), th:nth-child(n+3) { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ---------- Pixel art: avatares, vehículos y casas ---------- */
+.pixel { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.mini-avatar {
+  flex: none; width: 40px; min-height: 0; height: 44px; padding: 2px 6px 0; overflow: hidden;
+  background: #fff; border: 2px solid #fff; border-radius: 10px;
+}
+.mini-avatar .pixel { width: 28px; }
+.ficha-avatar {
+  flex: none; width: 88px; padding: 6px 14px 2px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--borde);
+}
+.editor-vista { display: grid; grid-template-columns: 1fr 26%; gap: 10px; align-items: stretch; margin-bottom: 8px; }
+.editor-vista .escena { border-radius: var(--radio); border: 1px solid var(--borde); }
+.editor-avatar {
+  display: grid; place-items: center; padding: 8px 12px; border-radius: var(--radio);
+  background: var(--panel); border: 1px solid var(--borde);
+}
+.ajustes h4 { font: 700 1.05rem var(--titulos); margin-top: 6px; }
+.ajustes h4:first-child { margin-top: 0; }
+.ajustes > button { align-self: flex-start; }
+.opciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.muestra {
+  width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 10px;
+  background: var(--c); border: 2px solid var(--borde);
+}
+.muestra.elegida, .opcion.elegida { box-shadow: 0 0 0 3px var(--albero); border-color: var(--tinta); }
+.opcion { background: var(--hundido); color: var(--tinta); border-color: var(--borde); min-height: 40px; padding: 6px 12px; }
+.opcion.comprar { border-style: dashed; border-color: var(--acento); color: var(--acento); background: transparent; }
+.vehiculo-opcion { display: flex; align-items: center; gap: 8px; }
+.vehiculo-opcion .pixel { width: 44px; }
+
+.cadena { list-style: none; margin: 0 0 4px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.cadena li {
+  position: relative; display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 10px 4px; background: var(--panel); border: 1px solid var(--borde); border-radius: 10px;
+  font: 700 1rem/1.1 var(--titulos);
+}
+.cadena li span { font-size: 1.5rem; }
+.cadena li small { font: 400 .72rem var(--texto); color: var(--suave); }
+.cadena li + li::before {
+  content: '▸'; position: absolute; left: -9px; top: 50%; translate: 0 -50%; z-index: 1;
+  color: var(--albero); font-size: 1.1rem;
+}
+.minerales { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+.mineral {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  background: var(--panel); color: var(--tinta); border-color: var(--borde);
+}
+.mineral.rico { border-color: var(--albero); box-shadow: inset 0 0 0 1px var(--albero); }
+.mineral small { margin: 0; color: var(--suave); }
+.receta { display: block; }
+.receta .falta { color: var(--geranio); }
+.receta .ok { color: var(--olivo); }
+.encargos li button { flex: none; }
+.venta-fila { grid-template-columns: 1fr 76px auto; }
+.articulo-fila { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.articulo-fila .escaparate-nombre { grid-column: 1 / -1; }
+.articulo-fila label input { text-align: right; }
+@media (max-width: 480px) {
+  .venta-fila .escaparate-nombre { grid-column: 1 / -1; }
+  .venta-fila { grid-template-columns: 1fr auto; }
+  .venta-fila input { grid-column: 1; }
+}
+
+/* Bajos fondos: siempre de noche, en claro y en oscuro */
+.bajos { background: #171a22; color: #eef0f4; border-color: #2c313d; }
+.bajos .nota, .bajos .precio small { color: #a9b0bf; }
+.bajos button.plano { color: #f0bb3c; border-color: #f0bb3c; }
+.barra-fama { height: 10px; border-radius: 99px; background: #2c313d; overflow: hidden; }
+.barra-fama i { display: block; height: 100%; background: linear-gradient(90deg, #f0bb3c, #e0483a); }
+.peligro-boton { background: var(--geranio); border-color: var(--geranio); color: #fff; }
+@media (prefers-color-scheme: dark) { .peligro-boton { color: #2a0b07; } }
+.golpes li.cerrado .encargo-texto, .golpes li.cerrado .encargo-icono { opacity: .55; }
+.evento.carcel { border-color: var(--geranio); background: color-mix(in srgb, var(--geranio) 14%, var(--panel)); flex-wrap: wrap; }
+.evento.carcel > span:nth-child(2) { flex: 1 1 200px; }
+
+.calle { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
+.calle li { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; font-size: .9rem; }
+.calle li > span { display: block; padding: 6px 10px 8px; }
+
+.pie-sesion { margin-top: 28px; text-align: center; }

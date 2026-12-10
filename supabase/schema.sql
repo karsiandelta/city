@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 3: oficios, ocio y tiendas propias).
+-- Ciudad de Barrios: base de datos completa (versión 4: industria, vida criminal, avatares y casas).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -52,6 +52,12 @@ alter table public.jugadores add column if not exists banco_ts     timestamptz n
 -- Versión 3: forma física (gimnasio) y antigüedad en el trabajo actual
 alter table public.jugadores add column if not exists forma  int not null default 0;
 alter table public.jugadores add column if not exists turnos int not null default 0;
+-- Versión 4: fama criminal, cárcel, aspecto del avatar y de la casa, armario y reformas
+alter table public.jugadores add column if not exists fama         int not null default 0;
+alter table public.jugadores add column if not exists carcel_hasta timestamptz;
+alter table public.jugadores add column if not exists aspecto      jsonb not null default '{}'::jsonb;
+alter table public.jugadores add column if not exists armario      text[] not null default '{}';
+alter table public.jugadores add column if not exists casa_nivel   int not null default 0;
 create unique index if not exists jugadores_nombre_idx on public.jugadores (lower(nombre));
 
 do $$ begin
@@ -124,6 +130,44 @@ create table if not exists public.ofertas (
   primary key (tienda, producto)
 );
 
+-- Industria: minerales, piezas y productos. "receta" dice qué hace falta
+-- para fabricar una unidad y "edificio", dónde se hace.
+create table if not exists public.articulos (
+  id       text primary key,
+  nombre   text not null,
+  tipo     text not null check (tipo in ('mineral', 'pieza', 'producto')),
+  edificio text not null,
+  energia  int  not null,
+  receta   jsonb,
+  precio   int  not null,
+  orden    int  not null default 0
+);
+
+-- Lo que lleva encima cada jugador
+create table if not exists public.inventario (
+  jugador  uuid not null references public.jugadores(id) on delete cascade,
+  articulo text not null references public.articulos(id),
+  cantidad int  not null check (cantidad >= 0),
+  primary key (jugador, articulo)
+);
+
+-- Artículos que un jugador vende en su tienda
+create table if not exists public.anuncios (
+  tienda   uuid not null references public.tiendas(id) on delete cascade,
+  articulo text not null references public.articulos(id),
+  precio   int  not null check (precio between 1 and 99999),
+  cantidad int  not null check (cantidad >= 0),
+  primary key (tienda, articulo)
+);
+
+-- Catálogo de ropa de pago y extras para la casa
+create table if not exists public.prendas (
+  id     text primary key,
+  ranura text not null check (ranura in ('gorro', 'torso', 'gafas', 'casa')),
+  nombre text not null,
+  precio int  not null
+);
+
 -- =====================================================================
 -- Permisos: todo el mundo puede LEER la ciudad; nadie puede escribir
 -- directamente en las tablas. Los cambios solo se hacen con las
@@ -132,7 +176,8 @@ create table if not exists public.ofertas (
 do $$
 declare t text;
 begin
-  foreach t in array array['barrios', 'edificios', 'jugadores', 'productos', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas'] loop
+  foreach t in array array['barrios', 'edificios', 'jugadores', 'productos', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
+                                'articulos', 'inventario', 'anuncios', 'prendas'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -178,6 +223,40 @@ on conflict (id) do update set
   felicidad = excluded.felicidad, xp = excluded.xp, recurso = excluded.recurso,
   cantidad = excluded.cantidad, basico = excluded.basico, casa = excluded.casa;
 
+insert into public.articulos (id, nombre, tipo, edificio, energia, receta, precio, orden) values
+  ('hierro',    'Hierro',    'mineral',  'mina',    20, null, 10, 1),
+  ('cobre',     'Cobre',     'mineral',  'mina',    20, null, 12, 2),
+  ('silicio',   'Silicio',   'mineral',  'mina',    20, null, 14, 3),
+  ('acero',     'Acero',     'pieza',    'planta',  15, '{"hierro": 2}', 40, 4),
+  ('cable',     'Cable',     'pieza',    'planta',  15, '{"cobre": 2}', 45, 5),
+  ('chip',      'Chip',      'pieza',    'planta',  15, '{"silicio": 2, "cobre": 1}', 70, 6),
+  ('movil',     'Móvil',     'producto', 'montaje', 25, '{"chip": 1, "cable": 1}', 220, 7),
+  ('ordenador', 'Ordenador', 'producto', 'montaje', 25, '{"chip": 2, "acero": 1, "cable": 1}', 420, 8),
+  ('bici',      'Bicicleta', 'producto', 'montaje', 25, '{"acero": 3}', 210, 9),
+  ('patinete',  'Patinete',  'producto', 'montaje', 25, '{"acero": 2, "cable": 1}', 240, 10),
+  ('coche',     'Coche',     'producto', 'montaje', 25, '{"acero": 6, "chip": 2, "cable": 3}', 1300, 11)
+on conflict (id) do update set
+  nombre = excluded.nombre, tipo = excluded.tipo, edificio = excluded.edificio,
+  energia = excluded.energia, receta = excluded.receta, precio = excluded.precio, orden = excluded.orden;
+
+insert into public.prendas (id, ranura, nombre, precio) values
+  ('gorra',     'gorro', 'Gorra',              40),
+  ('sombrero',  'gorro', 'Sombrero',           80),
+  ('casco',     'gorro', 'Casco',              90),
+  ('corona',    'gorro', 'Corona',             600),
+  ('sudadera',  'torso', 'Sudadera',           60),
+  ('traje',     'torso', 'Traje',              150),
+  ('cuero',     'torso', 'Chaqueta de cuero',  200),
+  ('gafas',     'gafas', 'Gafas',              30),
+  ('gafas_sol', 'gafas', 'Gafas de sol',       70),
+  ('chimenea',  'casa',  'Chimenea',           60),
+  ('valla',     'casa',  'Valla',              80),
+  ('jardin',    'casa',  'Jardín con flores',  120),
+  ('garaje',    'casa',  'Garaje',             400),
+  ('piscina',   'casa',  'Piscina',            700)
+on conflict (id) do update set
+  ranura = excluded.ranura, nombre = excluded.nombre, precio = excluded.precio;
+
 insert into public.mercado (recurso, base, stock) values
   ('alimentos', 4, 100), ('materiales', 8, 100), ('bienes', 20, 100)
 on conflict (recurso) do nothing;
@@ -193,7 +272,7 @@ from public.barrios b
 where b.id = e.barrio and e.tipo = 'empresa';
 alter table public.edificios add constraint edificios_tipo_check check (tipo in
   ('vivienda', 'tienda', 'bar', 'cine', 'gimnasio', 'granja', 'fabrica', 'taller', 'oficina',
-   'parque', 'escuela', 'biblioteca', 'clinica'));
+   'parque', 'escuela', 'biblioteca', 'clinica', 'mina', 'planta', 'montaje'));
 
 -- Cada barrio empieza con viviendas, una tienda, un lugar de trabajo y un parque
 insert into public.edificios (barrio, tipo, nombre, capacidad, alquiler)
@@ -237,6 +316,9 @@ as $$
     ('fabrica',    'industrial',  'Fábrica',    500, 10, 'Operario',       40, 5, 1),
     ('taller',     'industrial',  'Taller',     500, 12, 'Artesano',       45, 5, 1),
     ('oficina',    'industrial',  'Oficina',    800, 20, 'Administrativo', 70, 5, 3),
+    ('mina',       'industrial',  'Mina',       600, 15, 'Minero',         48, 4, 1),
+    ('planta',     'industrial',  'Planta',     700, 18, 'Técnico',        54, 4, 2),
+    ('montaje',    'industrial',  'Montaje',    900, 22, 'Montador',       60, 4, 3),
     ('parque',     'verde',       'Parque',     200, 5,  'Jardinero',      28, 2, 1),
     ('escuela',    'verde',       'Escuela',    600, 15, 'Profesor',       62, 2, 4),
     ('biblioteca', 'verde',       'Biblioteca', 450, 12, 'Bibliotecario',  46, 2, 2),
@@ -253,12 +335,52 @@ as $$ select t.zona from privado.tipos() t where t.tipo = p_tipo $$;
 create or replace function privado.solares(p_zona text)
 returns int language sql immutable set search_path = ''
 as $$ select case p_zona when 'residencial' then 4 when 'comercial' then 6
-                         when 'industrial' then 5 when 'verde' then 4 end $$;
+                         when 'industrial' then 7 when 'verde' then 4 end $$;
 
 -- Energía máxima: 100 con casa, 60 sin ella, más la forma física (gimnasio)
 create or replace function privado.energia_max(p_con_casa boolean, p_forma int)
 returns int language sql immutable set search_path = ''
 as $$ select case when p_con_casa then 100 else 60 end + coalesce(p_forma, 0) $$;
+
+-- Energía máxima de un jugador, contando las reformas de su casa (+5 por nivel)
+create or replace function privado.emax(j public.jugadores)
+returns int language sql immutable set search_path = ''
+as $$ select privado.energia_max(j.casa is not null, j.forma)
+           + case when j.casa is not null then 5 * coalesce(j.casa_nivel, 0) else 0 end $$;
+
+-- Yacimiento de cada barrio: su mina saca el doble de ese mineral
+create or replace function privado.yacimiento(p_barrio int)
+returns text language sql immutable set search_path = ''
+as $$ select (array['hierro', 'cobre', 'silicio'])[1 + (((p_barrio % 3) + 3) % 3)] $$;
+
+-- Cuántas unidades de un artículo lleva un jugador
+create or replace function privado.tiene(p_jugador uuid, p_articulo text)
+returns int language sql stable security definer set search_path = ''
+as $$ select coalesce((select cantidad from public.inventario
+                        where jugador = p_jugador and articulo = p_articulo), 0) $$;
+
+-- Sumar (o restar, con cantidad negativa) artículos al inventario
+create or replace function privado.dar(p_jugador uuid, p_articulo text, p_n int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into public.inventario (jugador, articulo, cantidad) values (p_jugador, p_articulo, greatest(p_n, 0))
+  on conflict (jugador, articulo) do update set cantidad = public.inventario.cantidad + p_n;
+  delete from public.inventario where jugador = p_jugador and articulo = p_articulo and cantidad = 0;
+end $$;
+
+-- En la cárcel no se puede trabajar, hacer encargos ni dar golpes
+create or replace function privado.libre(j public.jugadores)
+returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  if j.carcel_hasta is not null and j.carcel_hasta > now() then
+    raise exception 'Estás en la cárcel: te quedan % min. Espera o paga la fianza.',
+      ceil(extract(epoch from (j.carcel_hasta - now())) / 60);
+  end if;
+end $$;
 
 -- Los edificios de servicios de versiones anteriores también dan trabajo
 update public.edificios e
@@ -316,7 +438,7 @@ begin
   end loop;
 
   -- Energía: 1 punto cada 30 segundos, hasta el máximo
-  v_max := privado.energia_max(j.casa is not null, j.forma);
+  v_max := privado.emax(j);
   v_pts := floor(extract(epoch from (now() - j.energia_ts)) / 30);
   if v_pts > 0 then
     j.energia := least(v_max, j.energia + v_pts);
@@ -482,6 +604,10 @@ begin
    where id = p_edificio and barrio = j.barrio and puesto is not null for update;
   if not found then raise exception 'Ese lugar de trabajo no es de tu barrio.'; end if;
   if j.trabajo = e.id then return; end if;
+  perform privado.libre(j);
+  if j.fama >= 30 and e.tipo in ('escuela', 'clinica', 'oficina', 'biblioteca') then
+    raise exception 'Con tus antecedentes no te contratan aquí: limpia tu fama criminal primero.';
+  end if;
   select t.nivel into v_nivel from privado.tipos() t where t.tipo = e.tipo;
   if privado.nivel(j.xp) < coalesce(v_nivel, 1) then
     raise exception 'Para ser % necesitas nivel %.', lower(e.puesto), v_nivel;
@@ -524,6 +650,7 @@ declare
   v_impuesto int;
   v_recurso  text;
 begin
+  perform privado.libre(j);
   if j.trabajo is null then raise exception 'No tienes trabajo.'; end if;
   if j.energia < 25 then raise exception 'Estás agotado. Come algo o descansa.'; end if;
   select * into e from public.edificios where id = j.trabajo;
@@ -587,7 +714,7 @@ returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_max int := privado.energia_max(j.casa is not null, j.forma);
+  v_max int := privado.emax(j);
 begin
   if j.dinero < p_precio then raise exception 'No te llega el dinero.'; end if;
   if p.casa and j.casa is null then
@@ -660,7 +787,7 @@ declare
   b      public.barrios;
   ev     record;
   v_mult int := 1;
-  v_max  int := privado.energia_max(j.casa is not null, j.forma);
+  v_max  int := privado.emax(j);
 begin
   select * into e from public.edificios
    where id = p_edificio and barrio = j.barrio
@@ -711,6 +838,9 @@ end $$;
 -- Trabajillos que cualquiera puede hacer sin estar contratado. Pagan menos
 -- que un empleo, pero algunos llenan el almacén del barrio. Se paga el
 -- impuesto del barrio. Devuelve lo cobrado.
+--   Repartir paga más con vehículo (bici o patinete ×1,5; coche ×2).
+--   Programar pide tener un ordenador. El servicio comunitario no paga,
+--   pero limpia 5 puntos de fama criminal.
 create or replace function public.encargo(p_tipo text)
 returns int
 language plpgsql security definer set search_path = ''
@@ -719,30 +849,411 @@ declare
   j          public.jugadores := privado.jugador_actual();
   b          public.barrios;
   c          record;
+  v_paga     int;
   v_impuesto int;
 begin
+  perform privado.libre(j);
   select * into c from (values
-    ('perros',   10, 7,  3, 5, 1, 0, 0),
-    ('reparto',  15, 14, 5, 0, 1, 0, 0),
-    ('pesca',    20, 8,  4, 3, 1, 3, 0),
-    ('chatarra', 20, 9,  4, 0, 1, 0, 2),
-    ('clases',   20, 28, 6, 0, 3, 0, 0)
+    ('perros',    10, 7,  3, 5, 1, 0, 0),
+    ('reparto',   15, 14, 5, 0, 1, 0, 0),
+    ('pesca',     20, 8,  4, 3, 1, 3, 0),
+    ('chatarra',  20, 9,  4, 0, 1, 0, 2),
+    ('clases',    20, 28, 6, 0, 3, 0, 0),
+    ('programar', 20, 45, 8, 0, 3, 0, 0),
+    ('comunidad', 20, 0,  2, 0, 1, 0, 0)
   ) as x(tipo, energia, paga, xp, felicidad, nivel, alimentos, materiales) where x.tipo = p_tipo;
   if not found then raise exception 'Ese encargo no existe.'; end if;
   if privado.nivel(j.xp) < c.nivel then raise exception 'Ese encargo pide nivel %.', c.nivel; end if;
   if j.energia < c.energia then raise exception 'Estás demasiado cansado para ese encargo.'; end if;
+  if p_tipo = 'programar' and privado.tiene(j.id, 'ordenador') < 1 then
+    raise exception 'Para programar necesitas un ordenador.';
+  end if;
+  if p_tipo = 'comunidad' and j.fama <= 0 then
+    raise exception 'No tienes nada que limpiar: tu expediente está en blanco.';
+  end if;
+
+  v_paga := c.paga;
+  if p_tipo = 'reparto' then
+    if privado.tiene(j.id, 'coche') > 0 then v_paga := v_paga * 2;
+    elsif privado.tiene(j.id, 'patinete') + privado.tiene(j.id, 'bici') > 0 then v_paga := round(v_paga * 1.5);
+    end if;
+  end if;
 
   select * into b from public.barrios where id = j.barrio for update;
-  v_impuesto := round(c.paga * b.impuesto / 100.0);
+  v_impuesto := round(v_paga * b.impuesto / 100.0);
   update public.jugadores
-     set energia = energia - c.energia, dinero = dinero + c.paga - v_impuesto,
-         xp = xp + c.xp, felicidad = least(100, felicidad + c.felicidad)
+     set energia = energia - c.energia, dinero = dinero + v_paga - v_impuesto,
+         xp = xp + c.xp, felicidad = least(100, felicidad + c.felicidad),
+         fama = greatest(0, fama - case when p_tipo = 'comunidad' then 5 else 0 end)
    where id = j.id;
   update public.barrios
      set fondos = fondos + v_impuesto,
          alimentos = alimentos + c.alimentos, materiales = materiales + c.materiales
    where id = b.id;
-  return c.paga - v_impuesto;
+  return v_paga - v_impuesto;
+end $$;
+
+-- ---------- Industria: de la mina al producto ----------
+-- Cada jugador tiene su inventario. La cadena es:
+--   mina (mineral) -> planta (piezas) -> nave de montaje (producto final)
+-- Hace falta que el barrio tenga el edificio correspondiente.
+
+-- Extraer mineral en la mina del barrio: 20 de energía, 2 unidades (4 si es
+-- el yacimiento propio del barrio). Devuelve las unidades extraídas.
+create or replace function public.extraer(p_mineral text)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j   public.jugadores := privado.jugador_actual();
+  v_n int := 2;
+begin
+  perform privado.libre(j);
+  if not exists (select 1 from public.articulos where id = p_mineral and tipo = 'mineral') then
+    raise exception 'Ese mineral no existe.';
+  end if;
+  if not exists (select 1 from public.edificios where barrio = j.barrio and tipo = 'mina') then
+    raise exception 'Tu barrio no tiene mina: el alcalde puede construir una.';
+  end if;
+  if j.energia < 20 then raise exception 'Estás demasiado cansado para picar.'; end if;
+  if privado.yacimiento(j.barrio) = p_mineral then v_n := 4; end if;
+  update public.jugadores set energia = energia - 20, xp = xp + 4 where id = j.id;
+  perform privado.dar(j.id, p_mineral, v_n);
+  return v_n;
+end $$;
+
+-- Fabricar una pieza (en la planta) o montar un producto (en la nave de
+-- montaje) con lo que llevas en el inventario.
+create or replace function public.fabricar(p_articulo text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  a public.articulos;
+  i record;
+begin
+  perform privado.libre(j);
+  select * into a from public.articulos where id = p_articulo and receta is not null;
+  if not found then raise exception 'Eso no se puede fabricar.'; end if;
+  if not exists (select 1 from public.edificios where barrio = j.barrio and tipo = a.edificio) then
+    raise exception 'Tu barrio no tiene %: el alcalde puede construirla.',
+      case a.edificio when 'planta' then 'planta industrial' else 'nave de montaje' end;
+  end if;
+  if j.energia < a.energia then raise exception 'Estás demasiado cansado para eso.'; end if;
+  for i in select key as articulo, value::int as n from jsonb_each_text(a.receta) loop
+    if privado.tiene(j.id, i.articulo) < i.n then
+      raise exception 'Te falta %: necesitas % y tienes %.',
+        (select lower(nombre) from public.articulos where id = i.articulo), i.n, privado.tiene(j.id, i.articulo);
+    end if;
+  end loop;
+  for i in select key as articulo, value::int as n from jsonb_each_text(a.receta) loop
+    perform privado.dar(j.id, i.articulo, -i.n);
+  end loop;
+  perform privado.dar(j.id, a.id, 1);
+  update public.jugadores
+     set energia = energia - a.energia, xp = xp + case when a.tipo = 'producto' then 15 else 6 end
+   where id = j.id;
+end $$;
+
+-- Vender al mayorista de la ciudad: paga el 60 % del precio orientativo,
+-- menos el impuesto del barrio. Devuelve lo cobrado.
+create or replace function public.vender_central(p_articulo text, p_cantidad int)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j          public.jugadores := privado.jugador_actual();
+  a          public.articulos;
+  v_total    int;
+  v_impuesto int;
+begin
+  select * into a from public.articulos where id = p_articulo;
+  if not found then raise exception 'Ese artículo no existe.'; end if;
+  if p_cantidad is null or p_cantidad < 1 or p_cantidad > 100 then
+    raise exception 'Indica una cantidad entre 1 y 100.';
+  end if;
+  if privado.tiene(j.id, a.id) < p_cantidad then raise exception 'No tienes tantos.'; end if;
+  v_total := round(a.precio * 0.6)::int * p_cantidad;
+  select round(v_total * b.impuesto / 100.0) into v_impuesto from public.barrios b where b.id = j.barrio;
+  perform privado.dar(j.id, a.id, -p_cantidad);
+  update public.jugadores set dinero = dinero + v_total - v_impuesto where id = j.id;
+  update public.barrios set fondos = fondos + v_impuesto where id = j.barrio;
+  return v_total - v_impuesto;
+end $$;
+
+-- Comprar un producto terminado en el concesionario de la ciudad: cuesta
+-- un 50 % más que el precio orientativo (en las tiendas de vecinos suele
+-- salir más barato).
+create or replace function public.comprar_central(p_articulo text)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j        public.jugadores := privado.jugador_actual();
+  a        public.articulos;
+  v_precio int;
+begin
+  select * into a from public.articulos where id = p_articulo and tipo = 'producto';
+  if not found then raise exception 'El concesionario solo vende productos terminados.'; end if;
+  v_precio := round(a.precio * 1.5);
+  if j.dinero < v_precio then raise exception 'Cuesta % ¤ y no te llega.', v_precio; end if;
+  update public.jugadores set dinero = dinero - v_precio where id = j.id;
+  perform privado.dar(j.id, a.id, 1);
+  return v_precio;
+end $$;
+
+-- Poner artículos de tu inventario a la venta en tu tienda, con tu precio
+create or replace function public.poner_venta(p_articulo text, p_cantidad int, p_precio int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  t public.tiendas;
+begin
+  select * into t from public.tiendas where dueno = j.id;
+  if not found then raise exception 'Para vender a otros jugadores necesitas abrir una tienda.'; end if;
+  if not exists (select 1 from public.articulos where id = p_articulo) then
+    raise exception 'Ese artículo no existe.';
+  end if;
+  if p_cantidad is null or p_cantidad < 1 then raise exception 'Indica cuántos quieres poner a la venta.'; end if;
+  if p_precio is null or p_precio < 1 or p_precio > 99999 then
+    raise exception 'Pon un precio entre 1 y 99999 ¤.';
+  end if;
+  if privado.tiene(j.id, p_articulo) < p_cantidad then raise exception 'No tienes tantos.'; end if;
+  perform privado.dar(j.id, p_articulo, -p_cantidad);
+  insert into public.anuncios (tienda, articulo, precio, cantidad)
+    values (t.id, p_articulo, p_precio, p_cantidad)
+  on conflict (tienda, articulo)
+    do update set precio = excluded.precio, cantidad = public.anuncios.cantidad + excluded.cantidad;
+end $$;
+
+-- Retirar un artículo de la venta: vuelve a tu inventario
+create or replace function public.retirar_venta(p_articulo text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  n public.anuncios;
+begin
+  delete from public.anuncios
+   where articulo = p_articulo and tienda = (select id from public.tiendas where dueno = j.id)
+  returning * into n;
+  if not found then raise exception 'No tienes eso a la venta.'; end if;
+  perform privado.dar(j.id, p_articulo, n.cantidad);
+end $$;
+
+-- Comprar un artículo en la tienda de otro jugador
+create or replace function public.comprar_articulo(p_tienda uuid, p_articulo text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j      public.jugadores := privado.jugador_actual();
+  t      public.tiendas;
+  n      public.anuncios;
+  v_tasa int;
+begin
+  select * into t from public.tiendas where id = p_tienda for update;
+  if not found then raise exception 'Esa tienda ya no existe.'; end if;
+  select * into n from public.anuncios where tienda = t.id and articulo = p_articulo and cantidad > 0;
+  if not found then raise exception 'Agotado: ya no queda ninguno.'; end if;
+  if j.dinero < n.precio then raise exception 'No te llega el dinero.'; end if;
+
+  select round(n.precio * b.impuesto / 100.0) into v_tasa from public.barrios b where b.id = t.barrio;
+  update public.jugadores set dinero = dinero - n.precio where id = j.id;
+  update public.jugadores set dinero = dinero + n.precio - v_tasa where id = t.dueno;
+  update public.barrios set fondos = fondos + v_tasa where id = t.barrio;
+  update public.tiendas set ventas = ventas + 1, ingresos = ingresos + n.precio where id = t.id;
+  if n.cantidad <= 1 then
+    delete from public.anuncios where tienda = t.id and articulo = p_articulo;
+  else
+    update public.anuncios set cantidad = cantidad - 1 where tienda = t.id and articulo = p_articulo;
+  end if;
+  perform privado.dar(j.id, p_articulo, 1);
+end $$;
+
+-- ---------- Vida criminal ----------
+-- Se desbloquea al nivel 4. Cada golpe sube tu fama criminal (0-100): con
+-- más fama se abren golpes mayores, pero también es más fácil que te pillen
+-- y algunos trabajos dejan de contratarte. Si te pillan: multa y cárcel.
+-- Devuelve el botín, o la multa en negativo si te detienen.
+create or replace function public.delinquir(p_tipo text)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j        public.jugadores := privado.jugador_actual();
+  b        public.barrios;
+  c        record;
+  v_exito  numeric;
+  v_botin  int;
+  v_multa  int;
+begin
+  perform privado.libre(j);
+  if privado.nivel(j.xp) < 4 then
+    raise exception 'Los bajos fondos no se fían de los recién llegados: vuelve con nivel 4.';
+  end if;
+  select * into c from (values
+    ('carterista', 4, 0,  15, 0.75, 20,  45,  3,  5,  30,  'robar carteras'),
+    ('trapicheo',  4, 5,  20, 0.70, 50,  90,  5,  10, 60,  'vender mercancía de contrabando'),
+    ('robo',       5, 15, 25, 0.60, 100, 180, 8,  15, 120, 'robar en un comercio'),
+    ('coches',     6, 30, 30, 0.50, 200, 350, 12, 25, 250, 'robar un coche'),
+    ('atraco',     8, 50, 40, 0.40, 500, 900, 20, 45, 500, 'atracar el banco')
+  ) as x(tipo, nivel, fama, energia, exito, minimo, maximo, sube, carcel, multa, texto) where x.tipo = p_tipo;
+  if not found then raise exception 'Ese golpe no existe.'; end if;
+  if privado.nivel(j.xp) < c.nivel then raise exception 'Ese golpe pide nivel %.', c.nivel; end if;
+  if j.fama < c.fama then
+    raise exception 'Nadie te da ese trabajo todavía: necesitas % de fama criminal.', c.fama;
+  end if;
+  if j.energia < c.energia then raise exception 'Estás demasiado cansado para dar un golpe.'; end if;
+
+  select * into b from public.barrios where id = j.barrio for update;
+  v_exito := greatest(0.15, c.exito - j.fama / 400.0);
+
+  if random() < v_exito then
+    v_botin := c.minimo + floor(random() * (c.maximo - c.minimo + 1))::int;
+    -- Robar en un comercio sale de los fondos del barrio
+    if p_tipo = 'robo' then
+      v_botin := least(v_botin, b.fondos);
+      update public.barrios set fondos = fondos - v_botin where id = b.id;
+    end if;
+    update public.jugadores
+       set energia = energia - c.energia, dinero = dinero + v_botin,
+           fama = least(100, fama + c.sube), xp = xp + 5
+     where id = j.id;
+    return v_botin;
+  end if;
+
+  v_multa := least(j.dinero, c.multa);
+  update public.jugadores
+     set energia = energia - c.energia, dinero = dinero - v_multa,
+         fama = least(100, fama + (c.sube + 1) / 2),
+         felicidad = greatest(0, felicidad - 10),
+         carcel_hasta = now() + c.carcel * interval '1 minute'
+   where id = j.id;
+  update public.barrios set fondos = fondos + v_multa where id = b.id;
+  insert into public.registro (barrio, texto)
+    values (b.id, j.nombre || ' ha sido detenido por ' || c.texto || ': ' || c.carcel || ' minutos de cárcel.');
+  return -v_multa;
+end $$;
+
+-- Pagar la fianza para salir ya de la cárcel: 10 ¤ más 6 ¤ por minuto que quede
+create or replace function public.fianza()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  v_coste int;
+begin
+  if j.carcel_hasta is null or j.carcel_hasta <= now() then
+    raise exception 'No estás en la cárcel.';
+  end if;
+  v_coste := 10 + 6 * ceil(extract(epoch from (j.carcel_hasta - now())) / 60)::int;
+  if j.dinero < v_coste then raise exception 'La fianza son % ¤ y no te llega.', v_coste; end if;
+  update public.jugadores set dinero = dinero - v_coste, carcel_hasta = null where id = j.id;
+  update public.barrios set fondos = fondos + v_coste where id = j.barrio;
+  return v_coste;
+end $$;
+
+-- Un abogado limpia 10 puntos de fama criminal por 80 ¤
+create or replace function public.abogado()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+begin
+  if j.fama <= 0 then raise exception 'Tu expediente ya está en blanco.'; end if;
+  if j.dinero < 80 then raise exception 'El abogado cobra 80 ¤ y no te llega.'; end if;
+  update public.jugadores set dinero = dinero - 80, fama = greatest(0, fama - 10) where id = j.id;
+end $$;
+
+-- ---------- Avatar, ropa, vehículo y casa ----------
+-- Comprar una prenda o un extra para la casa: queda en tu armario para siempre
+create or replace function public.comprar_prenda(p_id text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  p public.prendas;
+begin
+  select * into p from public.prendas where id = p_id;
+  if not found then raise exception 'Eso no está en el catálogo.'; end if;
+  if p.id = any (j.armario) then raise exception 'Ya lo tienes.'; end if;
+  if j.dinero < p.precio then raise exception 'Cuesta % ¤ y no te llega.', p.precio; end if;
+  update public.jugadores set dinero = dinero - p.precio, armario = array_append(armario, p.id) where id = j.id;
+  update public.barrios set fondos = fondos + p.precio / 2 where id = j.barrio;
+end $$;
+
+-- Guardar el aspecto del avatar y de la casa. Los colores y los estilos
+-- básicos son gratis; las prendas del catálogo hay que tenerlas en el
+-- armario y el vehículo, en el inventario.
+create or replace function public.vestir(p_aspecto jsonb)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  r record;
+  x text;
+begin
+  if p_aspecto is null or jsonb_typeof(p_aspecto) <> 'object' or octet_length(p_aspecto::text) > 800 then
+    raise exception 'Aspecto no válido.';
+  end if;
+  for r in select key, value from jsonb_each(p_aspecto) loop
+    if r.key not in ('piel', 'pelo', 'pelo_color', 'torso', 'torso_color', 'pantalon_color', 'zapatos_color',
+                     'gorro', 'gorro_color', 'gafas', 'vehiculo', 'vehiculo_color',
+                     'pared', 'tejado', 'puerta', 'extras') then
+      raise exception 'Aspecto no válido.';
+    end if;
+    if r.key = 'extras' then
+      if jsonb_typeof(r.value) <> 'array' or jsonb_array_length(r.value) > 8 then
+        raise exception 'Aspecto no válido.';
+      end if;
+      for x in select jsonb_array_elements_text(r.value) loop
+        if not exists (select 1 from public.prendas where id = x and ranura = 'casa') or not (x = any (j.armario)) then
+          raise exception 'Ese extra para la casa aún no es tuyo.';
+        end if;
+      end loop;
+    else
+      if jsonb_typeof(r.value) <> 'string' or (r.value #>> '{}') !~ '^[#a-z0-9_]{0,20}$' then
+        raise exception 'Aspecto no válido.';
+      end if;
+      x := r.value #>> '{}';
+      if r.key = 'vehiculo' and x <> '' and privado.tiene(j.id, x) < 1 then
+        raise exception 'No tienes ese vehículo.';
+      end if;
+      if exists (select 1 from public.prendas where id = x and ranura = r.key) and not (x = any (j.armario)) then
+        raise exception 'Esa prenda aún no es tuya: cómprala primero.';
+      end if;
+    end if;
+  end loop;
+  update public.jugadores set aspecto = p_aspecto where id = j.id;
+end $$;
+
+-- Reformar la vivienda: tres niveles (200, 500 y 1000 ¤). Cada nivel hace la
+-- casa más grande por fuera y da +5 de energía máxima.
+create or replace function public.reformar()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  v_coste int;
+begin
+  if j.casa is null then raise exception 'Primero necesitas una casa.'; end if;
+  if j.casa_nivel >= 3 then raise exception 'Tu casa ya no se puede mejorar más.'; end if;
+  v_coste := (array[200, 500, 1000])[j.casa_nivel + 1];
+  if j.dinero < v_coste then raise exception 'La reforma cuesta % ¤ y no te llega.', v_coste; end if;
+  update public.jugadores set dinero = dinero - v_coste, casa_nivel = casa_nivel + 1 where id = j.id;
+  update public.barrios set fondos = fondos + v_coste / 2 where id = j.barrio;
+  insert into public.registro (barrio, texto) values (j.barrio, j.nombre || ' ha reformado su casa.');
+  return v_coste;
 end $$;
 
 -- Rasca de la suerte: 10 ¤ el boleto. Devuelve el premio (0 si no toca).
@@ -988,7 +1499,7 @@ end $$;
 -- ---------- Alcaldía ----------
 -- Construir en un solar libre: cuesta fondos y materiales del barrio.
 -- Cada zona tiene solares limitados: 4 residenciales, 6 comerciales,
--- 5 industriales y 4 verdes.
+-- 7 industriales y 4 verdes.
 create or replace function public.construir(p_tipo text)
 returns void
 language plpgsql security definer set search_path = ''
@@ -1113,7 +1624,11 @@ begin
     'depositar(int)', 'retirar(int)', 'pagar(text, int)', 'decir(text)',
     'construir(text)', 'fijar_impuesto(int)', 'comerciar(text, int)',
     'encargo(text)', 'rasca()', 'abrir_tienda(text, text)', 'cerrar_tienda()',
-    'abastecer(text, int)', 'ofertar(int, int)', 'comprar_en(uuid, int)'
+    'abastecer(text, int)', 'ofertar(int, int)', 'comprar_en(uuid, int)',
+    'extraer(text)', 'fabricar(text)', 'vender_central(text, int)', 'comprar_central(text)',
+    'poner_venta(text, int, int)', 'retirar_venta(text)', 'comprar_articulo(uuid, text)',
+    'delinquir(text)', 'fianza()', 'abogado()',
+    'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1126,7 +1641,8 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas'] loop
+  foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
+                                'inventario', 'anuncios'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
