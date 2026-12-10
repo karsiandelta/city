@@ -383,7 +383,10 @@ function htmlVida() {
       : seccion === 'crimen' ? htmlCrimen(j, b)
       : seccion === 'banco' ? htmlBanco(j)
       : htmlResumen(j, b)}
-    <p class="pie-sesion"><button data-accion="salir" class="plano">Cerrar sesión</button></p>`;
+    <p class="pie-sesion">${SOLO
+      ? `<button data-accion="salir" class="plano">Salir al modo en línea</button>
+         <button data-accion="borrarPartida" class="plano peligro">Borrar la partida</button>`
+      : '<button data-accion="salir" class="plano">Cerrar sesión</button>'}</p>`;
 }
 
 // ---------- Trozos que usan otras pantallas ----------

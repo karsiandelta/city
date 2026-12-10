@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 4: industria, vida criminal, avatares y casas).
+-- Ciudad de Barrios: base de datos completa (versión 5: correcciones sobre la versión 4).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -370,6 +370,19 @@ begin
   delete from public.inventario where jugador = p_jugador and articulo = p_articulo and cantidad = 0;
 end $$;
 
+-- Si el jugador ya no tiene el vehículo que lleva puesto (lo vendió), se baja de él
+create or replace function privado.revisar_vehiculo(p_jugador uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  update public.jugadores j
+     set aspecto = j.aspecto - 'vehiculo'
+   where j.id = p_jugador
+     and coalesce(j.aspecto ->> 'vehiculo', '') <> ''
+     and privado.tiene(j.id, j.aspecto ->> 'vehiculo') < 1;
+end $$;
+
 -- En la cárcel no se puede trabajar, hacer encargos ni dar golpes
 create or replace function privado.libre(j public.jugadores)
 returns void
@@ -497,12 +510,12 @@ begin
   if char_length(v_nombre) < 3 or char_length(v_nombre) > 16 then
     raise exception 'El nombre debe tener entre 3 y 16 caracteres.';
   end if;
+  -- Un registro cada vez, para que dos jugadores no reciban el mismo barrio
+  -- ni el mismo nombre
+  perform pg_advisory_xact_lock(7431);
   if exists (select 1 from public.jugadores where lower(nombre) = lower(v_nombre)) then
     raise exception 'Ese nombre ya está en uso.';
   end if;
-
-  -- Un registro cada vez, para que dos jugadores no reciban el mismo barrio
-  perform pg_advisory_xact_lock(7431);
 
   select id into v_barrio from public.barrios where alcalde is null order by id limit 1;
   if v_barrio is not null then
@@ -689,7 +702,7 @@ begin
   return v_bruto - v_impuesto;
 end $$;
 
--- Estudiar en la escuela del barrio: 15 ¤ y 20 de energía a cambio de experiencia
+-- Estudiar en la escuela del barrio: 15 ¤ y 20 de energía a cambio de 40 de experiencia
 create or replace function public.estudiar()
 returns void
 language plpgsql security definer set search_path = ''
@@ -702,7 +715,7 @@ begin
   end if;
   if j.dinero < 15 then raise exception 'La clase cuesta 15 ¤ y no te llega.'; end if;
   if j.energia < 20 then raise exception 'Estás demasiado cansado para estudiar.'; end if;
-  update public.jugadores set dinero = dinero - 15, energia = energia - 20, xp = xp + 25 where id = j.id;
+  update public.jugadores set dinero = dinero - 15, energia = energia - 20, xp = xp + 40 where id = j.id;
   update public.barrios set fondos = fondos + 7 where id = j.barrio;
 end $$;
 
@@ -977,6 +990,7 @@ begin
   v_total := round(a.precio * 0.6)::int * p_cantidad;
   select round(v_total * b.impuesto / 100.0) into v_impuesto from public.barrios b where b.id = j.barrio;
   perform privado.dar(j.id, a.id, -p_cantidad);
+  perform privado.revisar_vehiculo(j.id);
   update public.jugadores set dinero = dinero + v_total - v_impuesto where id = j.id;
   update public.barrios set fondos = fondos + v_impuesto where id = j.barrio;
   return v_total - v_impuesto;
@@ -1023,6 +1037,7 @@ begin
   end if;
   if privado.tiene(j.id, p_articulo) < p_cantidad then raise exception 'No tienes tantos.'; end if;
   perform privado.dar(j.id, p_articulo, -p_cantidad);
+  perform privado.revisar_vehiculo(j.id);
   insert into public.anuncios (tienda, articulo, precio, cantidad)
     values (t.id, p_articulo, p_precio, p_cantidad)
   on conflict (tienda, articulo)
@@ -1058,6 +1073,7 @@ declare
 begin
   select * into t from public.tiendas where id = p_tienda for update;
   if not found then raise exception 'Esa tienda ya no existe.'; end if;
+  if t.dueno = j.id then raise exception 'Es tu tienda: retira el artículo si lo quieres de vuelta.'; end if;
   select * into n from public.anuncios where tienda = t.id and articulo = p_articulo and cantidad > 0;
   if not found then raise exception 'Agotado: ya no queda ninguno.'; end if;
   if j.dinero < n.precio then raise exception 'No te llega el dinero.'; end if;
@@ -1313,7 +1329,8 @@ begin
     values (j.barrio, j.nombre || ' abre la tienda «' || v_nombre || '».');
 end $$;
 
--- Cerrar la tienda: se pierde el género que quede
+-- Cerrar la tienda: se pierde el género de la trastienda, pero los artículos
+-- fabricados que estaban a la venta vuelven al inventario del dueño
 create or replace function public.cerrar_tienda()
 returns void
 language plpgsql security definer set search_path = ''
@@ -1321,7 +1338,12 @@ as $$
 declare
   j public.jugadores := privado.jugador_actual();
   t public.tiendas;
+  n record;
 begin
+  for n in select a.articulo, a.cantidad from public.anuncios a
+            join public.tiendas x on x.id = a.tienda where x.dueno = j.id and a.cantidad > 0 loop
+    perform privado.dar(j.id, n.articulo, n.cantidad);
+  end loop;
   delete from public.tiendas where dueno = j.id returning * into t;
   if not found then raise exception 'No tienes ninguna tienda.'; end if;
   insert into public.registro (barrio, texto)
@@ -1417,6 +1439,7 @@ declare
 begin
   select * into t from public.tiendas where id = p_tienda for update;
   if not found then raise exception 'Esa tienda ya no existe.'; end if;
+  if t.dueno = j.id then raise exception 'No puedes comprar en tu propia tienda.'; end if;
   select * into o from public.ofertas where tienda = t.id and producto = p_producto;
   if not found then raise exception 'Esa tienda no vende ese producto.'; end if;
   select * into p from public.productos where id = p_producto;

@@ -44,7 +44,7 @@ const TIPOS = {
   parque: { zona: 'verde', icono: '🌳', nombre: 'Parque', coste: 200, mat: 5,
     actividad: { texto: 'Un paseo al aire libre', efecto: '+10 😊', boton: 'Pasear', energia: 5 } },
   escuela: { zona: 'verde', icono: '🎓', nombre: 'Escuela', coste: 600, mat: 15, nivel: 4,
-    actividad: { texto: 'Una clase para subir de nivel antes', efecto: '+25 ⭐', boton: 'Estudiar', precio: 15, energia: 20, accion: 'estudiar' } },
+    actividad: { texto: 'Una clase para subir de nivel antes', efecto: '+40 ⭐', boton: 'Estudiar', precio: 15, energia: 20, accion: 'estudiar' } },
   biblioteca: { zona: 'verde', icono: '📚', nombre: 'Biblioteca', coste: 450, mat: 12, nivel: 2,
     actividad: { texto: 'Leer un rato no cuesta dinero', efecto: '+12 ⭐', boton: 'Leer', energia: 10 } },
   clinica: { zona: 'verde', icono: '🏥', nombre: 'Clínica', coste: 900, mat: 22, nivel: 5,
@@ -79,7 +79,10 @@ const ENCARGOS = {
 const ICONO_PRODUCTO = { 1: '🥖', 2: '☕', 3: '🍲', 4: '👕', 5: '🛋️', 6: '🍦', 7: '🍕', 8: '🎂', 9: '📖', 10: '🧸', 11: '👟', 12: '🎮' };
 const ICONOS_TIENDA = ['🏪', '🥖', '☕', '🍕', '🍦', '🎂', '👗', '👟', '📚', '🎮', '🧸', '🎁'];
 
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// En línea se habla con Supabase; en el modo un jugador, con una base de
+// datos que vive en este navegador (ver solo.js). Se decide al arrancar.
+const SOLO = Solo.activo();
+let sb = null;
 
 let ciudad = { barrios: [], edificios: [], jugadores: [], productos: [], registro: [], mercado: [], mensajes: [], tiendas: [], ofertas: [],
   articulos: [], inventario: [], anuncios: [], prendas: [] };
@@ -241,9 +244,17 @@ const acciones = {
   },
 
   async salir() {
+    if (SOLO) { Solo.cambiar(false); return; }
     await sb.auth.signOut();
     usuario = null;
     vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
+  },
+  modoSolo() { Solo.cambiar(true); },
+  async borrarPartida() {
+    if (!confirm('¿Borrar tu partida de un jugador? Perderás tu personaje y toda la ciudad, y no se puede deshacer.')) {
+      throw new Error('La partida sigue guardada.');
+    }
+    await Solo.borrar();
   },
 
   async registrar(form) {
@@ -274,7 +285,7 @@ const acciones = {
     const cobrado = await rpc('trabajar');
     avisar(`Turno hecho: +${dinero(cobrado)} y +10 de experiencia.`);
   },
-  async estudiar() { await rpc('estudiar'); avisar('Clase terminada: +25 de experiencia.'); },
+  async estudiar() { await rpc('estudiar'); avisar('Clase terminada: +40 de experiencia.'); },
   async comprar(_, d) {
     await rpc('comprar', { p_producto: Number(d.producto) });
     avisar(`Comprado: ${productoPorId(Number(d.producto)).nombre}.`);
@@ -343,18 +354,22 @@ Object.assign(acciones, accionesExtra);
 const SOLO_VISTA = ['ir', 'verBarrio', 'seccion'];
 
 // ---------- Mapa de la ciudad ----------
-// La ciudad es una isla de 4x3 barrios partida por un río. Cada barrio es un
-// cuadrilátero irregular dividido en cuatro zonas con sus solares.
+// La ciudad son dos orillas separadas por un río. En pantallas anchas se dibuja
+// en 4x3 barrios; en el móvil, en 2x6 para que todo se vea más grande. Cada
+// barrio es un cuadrilátero irregular con cuatro manzanas (una por zona).
 const MAPA = (() => {
   const azar = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
-  const RIO = 44;
-  const vertice = (f, c) => ({
-    x: 70 + c * 200 + (azar(f * 5 + c + 1) - 0.5) * 64,
-    y: 70 + f * 196 + (azar(100 + f * 5 + c) - 0.5) * 56,
+  const RIO = 62, M = 64, AN = 200, AL = 196;
+  const estrecho = () => window.innerWidth < 640;
+  const forma = () => { const cols = estrecho() ? 2 : 4; return { cols, filas: 12 / cols, ancho: M * 2 + cols * AN + RIO, alto: M * 2 + (12 / cols) * AL }; };
+  const vertice = (f, c, cols) => ({
+    x: M + c * AN + ((c === 0 || c === cols || c === cols / 2) ? 0.5 : 1) * (azar(f * 5 + c + 1) - 0.5) * 60,
+    y: M + f * AL + (azar(100 + f * 5 + c) - 0.5) * 52,
   });
   const cuad = (id) => {
-    const f = Math.floor(id / 4), c = id % 4, dx = c >= 2 ? RIO : 0;
-    return [vertice(f, c), vertice(f, c + 1), vertice(f + 1, c + 1), vertice(f + 1, c)]
+    const { cols } = forma();
+    const f = Math.floor(id / cols), c = id % cols, dx = c >= cols / 2 ? RIO : 0;
+    return [vertice(f, c, cols), vertice(f, c + 1, cols), vertice(f + 1, c + 1, cols), vertice(f + 1, c, cols)]
       .map((p) => ({ x: p.x + dx, y: p.y }));
   };
   // Punto interior del cuadrilátero: u y v van de 0 a 1
@@ -365,13 +380,14 @@ const MAPA = (() => {
   const poli = (q, u0, v0, u1, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
     .map(([u, v]) => { const p = punto(q, u, v); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join(' ');
   const AREAS = {
-    residencial: [0.05, 0.05, 0.485, 0.485],
-    comercial: [0.515, 0.05, 0.95, 0.485],
-    verde: [0.05, 0.515, 0.485, 0.95],
-    industrial: [0.515, 0.515, 0.95, 0.95],
+    residencial: [0.06, 0.17, 0.475, 0.545],
+    comercial: [0.525, 0.17, 0.94, 0.545],
+    verde: [0.06, 0.595, 0.475, 0.95],
+    industrial: [0.525, 0.595, 0.94, 0.95],
   };
-  const SOLARES = [[0.2, 0.3], [0.5, 0.3], [0.8, 0.3], [0.2, 0.74], [0.5, 0.74], [0.8, 0.74]];
-  return { cuad, punto, poli, AREAS, SOLARES, RIO, vertice };
+  // Hasta nueve edificios por manzana, de atrás hacia delante
+  const SOLARES = [0.4, 0.69, 0.98].flatMap((v) => [0.18, 0.5, 0.82].map((u) => [u, v]));
+  return { cuad, punto, poli, AREAS, SOLARES, RIO, forma, estrecho };
 })();
 
 function htmlEvento(b) {
@@ -386,11 +402,22 @@ function htmlMapa() {
   const j = yo();
   const ev = eventoHoy();
   const barrios = ciudad.barrios.filter((b) => b.id >= 0 && b.id < 12);
+  const { cols, filas, ancho, alto } = MAPA.forma();
+  const xy = (p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+  const xRio = (ancho / 2).toFixed(1);
 
-  const puentes = [0, 1, 2].map((f) => {
-    const a = MAPA.punto(MAPA.cuad(f * 4 + 1), 1, 0.5);
-    const b = MAPA.punto(MAPA.cuad(f * 4 + 2), 0, 0.5);
-    return `<line x1="${a.x - 4}" y1="${a.y}" x2="${b.x + 4}" y2="${b.y}" class="puente"/>`;
+  const costa = barrios.map((b) => `<polygon points="${MAPA.poli(MAPA.cuad(b.id), 0, 0, 1, 1)}"/>`).join('');
+
+  const puentes = Array.from({ length: filas }, (_, f) => {
+    const a = MAPA.punto(MAPA.cuad(f * cols + cols / 2 - 1), 1, 0.56);
+    const b = MAPA.punto(MAPA.cuad(f * cols + cols / 2), 0, 0.56);
+    const d = `M${a.x - 8} ${a.y} L${b.x + 8} ${b.y}`;
+    return `<path d="${d}" class="puente-borde"/><path d="${d}" class="puente"/><path d="${d}" class="puente-tablas"/>`;
+  }).join('');
+
+  const barcos = [[0.5, 0.2, '#c23a2c'], [0.5, 0.52, '#1b3f94'], [0.5, 0.86, '#e3a71f']].map(([u, v, c], i) => {
+    const x = ancho * u - 9, y = alto * v + (i % 2 ? 30 : -30);
+    return `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})" class="barco"><rect x="7" y="0" width="2" height="9" fill="#5a3a1e"/><rect x="9" y="1" width="6" height="6" fill="#fff"/><rect x="0" y="9" width="18" height="4" fill="${c}"/><rect x="2" y="13" width="14" height="2" fill="${c}"/><rect x="-3" y="15" width="24" height="1" fill="#fff" opacity=".7"/></g>`;
   }).join('');
 
   const dibujo = barrios.map((b) => {
@@ -398,46 +425,73 @@ function htmlMapa() {
     const mio = j && j.barrio === b.id;
     const n = vecinos(b).length;
     const nTiendas = tiendasDe(b).length;
+    const sprites = [];
     const zonas = Object.entries(MAPA.AREAS).map(([zona, [u0, v0, u1, v1]]) => {
       const edificios = edificiosDe(b).filter((e) => TIPOS[e.tipo] && TIPOS[e.tipo].zona === zona);
-      const iconos = edificios.slice(0, MAPA.SOLARES.length).map((e, i) => {
-        const [su, sv] = MAPA.SOLARES[i];
+      // Con pocos edificios se dibujan más grandes
+      const pocos = edificios.length <= 4, k = pocos ? 1.5 : 1;
+      const sitios = pocos ? [[0.27, 0.56], [0.73, 0.56], [0.27, 0.99], [0.73, 0.99]] : MAPA.SOLARES;
+      edificios.slice(0, sitios.length).forEach((e, i) => {
+        const [su, sv] = sitios[i];
         const p = MAPA.punto(q, u0 + (u1 - u0) * su, v0 + (v1 - v0) * sv);
-        return `<text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" class="icono">${TIPOS[e.tipo].icono}</text>`;
-      }).join('');
-      return `<polygon points="${MAPA.poli(q, u0, v0, u1, v1)}" fill="${ZONAS[zona].color}" class="zona"/>${iconos}`;
+        sprites.push({ y: p.y, html: `<g transform="translate(${(p.x - 12 * k).toFixed(1)} ${(p.y - 22 * k).toFixed(1)}) scale(${k})">${Pixel.edificioG(e.tipo)}</g>` });
+      });
+      const sombra = [[u0, v1], [u1, v1]].map(([u, v]) => MAPA.punto(q, u, v));
+      return `<polygon points="${MAPA.poli(q, u0, v0, u1, v1)}" fill="${ZONAS[zona].color}" class="zona"/>
+        <path d="M${xy(sombra[0])} L${xy(sombra[1])}" class="zona-canto"/>`;
     }).join('');
-    const centro = MAPA.punto(q, 0.5, 0.5);
-    const arriba = MAPA.punto(q, 0.5, 0.0);
+    sprites.sort((a, c) => a.y - c.y);
+
+    const cinta = MAPA.punto(q, 0.5, 0.085);
+    const anchoCinta = Math.min(168, Math.max(96, b.nombre.length * 8.6 + 22));
+    const cruce = MAPA.punto(q, 0.5, 0.57);
+    const dato = `${b.alcalde ? `👥 ${n}` : 'Libre'}${nTiendas ? ` 🏪 ${nTiendas}` : ''}${RECURSOS[b.especialidad] ? ` ${RECURSOS[b.especialidad].icono}` : ''}`;
+    const anchoDato = dato.length * 5.6 + 16;
+    const esquina = MAPA.punto(q, 0.9, 0.06);
+    const yoAqui = mio ? (() => { const p = MAPA.punto(q, 0.5, 0.8); return `<g class="yo-mapa" transform="translate(${(p.x - 10).toFixed(1)} ${(p.y - 26).toFixed(1)}) scale(1.25)">${Pixel.figuraG(j.aspecto, j.nombre)}</g>`; })() : '';
     const etiqueta = `${b.nombre}. ${b.alcalde ? `Alcalde: ${nombreDe(b.alcalde) || '—'}` : 'Sin adjudicar'}. ${n} vecinos.`;
     return `
-      <g class="barrio ${mio ? 'mio' : ''}" data-accion="verBarrio" data-barrio="${b.id}" role="button" tabindex="0" aria-label="${esc(etiqueta)}">
+      <g class="barrio ${mio ? 'mio' : ''} ${b.alcalde ? '' : 'libre'}" data-accion="verBarrio" data-barrio="${b.id}" role="button" tabindex="0" aria-label="${esc(etiqueta)}">
         <title>${esc(etiqueta)}</title>
         <polygon points="${MAPA.poli(q, 0, 0, 1, 1)}" class="suelo"/>
+        <path d="M${xy(MAPA.punto(q, 0.5, 0.17))} L${xy(MAPA.punto(q, 0.5, 0.95))} M${xy(MAPA.punto(q, 0.06, 0.57))} L${xy(MAPA.punto(q, 0.94, 0.57))}" class="raya"/>
         ${zonas}
-        <polygon points="${MAPA.poli(q, 0.015, 0.015, 0.985, 0.985)}" class="borde" stroke="${esc(b.color)}"/>
-        <text x="${centro.x.toFixed(1)}" y="${(centro.y - 3).toFixed(1)}" class="nombre">${esc(b.nombre)}</text>
-        <text x="${centro.x.toFixed(1)}" y="${(centro.y + 13).toFixed(1)}" class="dato">${b.alcalde ? `👥 ${n}` : 'Libre'}${nTiendas ? ` 🏪 ${nTiendas}` : ''} ${RECURSOS[b.especialidad] ? RECURSOS[b.especialidad].icono : ''}</text>
-        ${mio ? `<text x="${arriba.x.toFixed(1)}" y="${(arriba.y + 4).toFixed(1)}" class="marca">📍</text>` : ''}
-        ${ev.barrio === b.id ? `<text x="${(arriba.x + (mio ? 22 : 0)).toFixed(1)}" y="${(arriba.y + 4).toFixed(1)}" class="marca">${ev.icono}</text>` : ''}
+        ${sprites.map((x) => x.html).join('')}
+        ${yoAqui}
+        <polygon points="${MAPA.poli(q, 0.012, 0.012, 0.988, 0.988)}" class="borde" stroke="${esc(b.color)}"/>
+        <rect x="${(cinta.x - anchoCinta / 2).toFixed(1)}" y="${(cinta.y - 12).toFixed(1)}" width="${anchoCinta.toFixed(0)}" height="24" rx="5" class="cinta" fill="${esc(b.color)}"/>
+        <text x="${cinta.x.toFixed(1)}" y="${(cinta.y + 5.5).toFixed(1)}" class="nombre"${b.nombre.length * 8.6 + 22 > 168 ? ' textLength="152" lengthAdjust="spacingAndGlyphs"' : ''}>${esc(b.nombre)}</text>
+        <rect x="${(cruce.x - anchoDato / 2).toFixed(1)}" y="${(cruce.y - 9).toFixed(1)}" width="${anchoDato.toFixed(0)}" height="18" rx="9" class="dato-fondo"/>
+        <text x="${cruce.x.toFixed(1)}" y="${(cruce.y + 4).toFixed(1)}" class="dato">${dato}</text>
+        ${ev.barrio === b.id ? `<circle cx="${esquina.x.toFixed(1)}" cy="${esquina.y.toFixed(1)}" r="15" class="marca-fondo"/><text x="${esquina.x.toFixed(1)}" y="${esquina.y.toFixed(1)}" class="marca">${ev.icono}</text>` : ''}
       </g>`;
   }).join('');
 
   return `
     ${htmlEvento()}
     <div class="mapa-marco">
-      <svg class="mapa-ciudad" viewBox="0 0 1000 720" role="group" aria-label="Mapa de la ciudad">
-        <rect width="1000" height="720" class="mar"/>
-        <text x="${70 + 2 * 200 + MAPA.RIO / 2}" y="24" class="rotulo-agua">Río Grande</text>
-        <text x="500" y="708" class="rotulo-agua">Mar del Sur</text>
+      <svg class="mapa-ciudad" viewBox="0 0 ${ancho} ${alto}" role="group" aria-label="Mapa de la ciudad" shape-rendering="crispEdges">
+        <defs>
+          <pattern id="olas" width="48" height="28" patternUnits="userSpaceOnUse">
+            <rect width="48" height="28" fill="#6ec1e4"/>
+            <rect x="6" y="6" width="10" height="2" fill="#9bd8f0"/><rect x="16" y="8" width="6" height="2" fill="#9bd8f0"/>
+            <rect x="30" y="20" width="10" height="2" fill="#9bd8f0"/><rect x="40" y="22" width="6" height="2" fill="#9bd8f0"/>
+          </pattern>
+        </defs>
+        <rect width="${ancho}" height="${alto}" fill="url(#olas)"/>
+        <g class="bajos">${costa}</g>
+        <g class="arena">${costa}</g>
+        ${barcos}
         ${puentes}
         ${dibujo}
+        <text x="${xRio}" y="22" class="rotulo-agua">Río Grande</text>
+        <text x="${xRio}" y="${alto - 10}" class="rotulo-agua">Mar del Sur</text>
       </svg>
     </div>
-    <p class="nota pista">Toca un barrio para visitarlo.</p>
+    <p class="nota pista">Toca un barrio para visitarlo.${j ? ' El tuyo es donde aparece tu personaje.' : ''}</p>
     <ul class="leyenda">
       ${Object.values(ZONAS).map((z) => `<li><i style="background:${z.color}"></i>${esc(z.nombre)}</li>`).join('')}
-      <li>📍 Tu barrio</li><li>🏪 Tiendas de vecinos</li>
+      <li>👥 Vecinos</li><li>🏪 Tiendas de vecinos</li>
       ${Object.values(RECURSOS).map((r) => `<li>${r.icono} Produce ${r.nombre.toLowerCase()}</li>`).join('')}
     </ul>`;
 }
@@ -446,12 +500,12 @@ function htmlMapa() {
 function htmlCabecera() {
   const j = yo();
   if (!usuario) return '';
-  if (!j) return '<button data-accion="salir" class="plano mini">Salir</button>';
+  if (!j) return `<button data-accion="salir" class="plano mini">${SOLO ? 'Volver' : 'Salir'}</button>`;
   return `
     <span class="quien"><b>${esc(j.nombre)}</b><small>Nivel ${nivel(j)}</small></span>
     <button data-accion="ir" data-pagina="vida" class="mini-avatar" aria-label="Mi vida">${Pixel.avatar(j.aspecto, j.nombre)}</button>
     <span class="monedero" title="Dinero en mano">${dinero(j.dinero)}</span>
-    <button data-accion="salir" class="plano mini salir" aria-label="Cerrar sesión">Salir</button>`;
+    <button data-accion="salir" class="plano mini salir" aria-label="${SOLO ? 'Salir al menú' : 'Cerrar sesión'}">${SOLO ? 'Menú' : 'Salir'}</button>`;
 }
 
 function medidor(icono, nombre, valor, max, clase, texto) {
@@ -511,8 +565,17 @@ function htmlAcceso() {
         <button>Entrar</button>
       </form>
     </div>
+    ${htmlOfertaSolo()}
     <h2 class="titulo-seccion">La ciudad</h2>
     ${htmlMapa()}`;
+}
+
+function htmlOfertaSolo() {
+  return `<section class="tarjeta modo-solo">
+    <div><h3>🎮 Modo un jugador</h3>
+      <p class="nota">Juega por tu cuenta, sin registrarte. La ciudad vive en este dispositivo, con vecinos simulados que trabajan, compran y abren tiendas. La primera vez tarda un poco en cargar.</p></div>
+    <button data-accion="modoSolo">Jugar en solitario</button>
+  </section>`;
 }
 
 // Cuenta creada pero todavía sin personaje en la ciudad
@@ -522,6 +585,7 @@ function htmlCrearPersonaje() {
     <div class="acceso">
       <form data-form="registrar" class="tarjeta">
         <h3>Crea tu personaje</h3>
+        ${SOLO ? '<p class="nota">Modo un jugador: la partida se guarda solo en este dispositivo.</p>' : ''}
         <p class="nota">${llena
           ? 'Todos los barrios tienen alcalde: elige a cuál quieres unirte.'
           : 'Se te adjudicará un barrio libre y serás su alcalde.'}</p>
@@ -605,7 +669,7 @@ function htmlEdificio(e, b, esMio) {
   }
 
   return `<article class="tarjeta edificio">
-    <h4><span class="edificio-icono">${t.icono}</span>${esc(e.nombre)}</h4>
+    <h4><span class="edificio-icono">${Pixel.edificio(e.tipo)}</span>${esc(e.nombre)}</h4>
     ${cuerpo}${htmlEmpleo(e, b, esMio)}
   </article>`;
 }
@@ -619,9 +683,9 @@ function htmlZona(clave, b, esMio, soyAlcalde) {
     && (!sinV4 || !['mina', 'planta', 'montaje'].includes(tipo)));
   const solar = libres ? `
     <article class="tarjeta solar">
-      <h4>🚧 ${libres} ${libres === 1 ? 'solar libre' : 'solares libres'}</h4>
+      <h4><span class="edificio-icono">${Pixel.edificio('solar')}</span>${libres} ${libres === 1 ? 'solar libre' : 'solares libres'}</h4>
       ${soyAlcalde ? `<div class="obras">${opciones.map(([tipo, t]) =>
-        `<button data-accion="construir" data-tipo="${tipo}" class="plano">${t.icono} ${t.nombre}<small>${dinero(t.coste)} + ${t.mat} 🧱</small></button>`).join('')}</div>`
+        `<button data-accion="construir" data-tipo="${tipo}" class="plano"><span class="obra-dibujo">${Pixel.edificio(tipo)}</span>${t.nombre}<small>${dinero(t.coste)} + ${t.mat} 🧱</small></button>`).join('')}</div>`
         : '<p class="nota">El alcalde puede construir aquí.</p>'}
     </article>` : '';
   return `
@@ -648,7 +712,7 @@ function htmlTienda(t) {
       const agotado = (t[p.recurso] ?? 0) < p.cantidad;
       return `<li><span>${ICONO_PRODUCTO[p.id] || ''} ${esc(p.nombre)} <small>${efectoProducto(p)}</small></span>
         ${agotado ? '<span class="nota">Agotado</span>'
-          : j ? `<button data-accion="comprarEn" data-tienda="${t.id}" data-producto="${p.id}" class="precio-boton">${dinero(o.precio)}</button>`
+          : j && !mia ? `<button data-accion="comprarEn" data-tienda="${t.id}" data-producto="${p.id}" class="precio-boton">${dinero(o.precio)}</button>`
           : `<span>${dinero(o.precio)}</span>`}</li>`;
     }).join('')}</ul>` : ''}
     ${htmlAnunciosTienda(t)}
@@ -714,6 +778,7 @@ function htmlBarrio(b) {
 
   return `
     <section class="placa" style="--color:${esc(b.color)}">
+      ${Pixel.panorama(edificiosDe(b).filter((e) => TIPOS[e.tipo]).map((e) => e.tipo))}
       <h2>${esc(b.nombre)}</h2>
       <p>Alcalde: <strong>${b.alcalde ? esc(nombreDe(b.alcalde) || '—') : 'sin adjudicar'}</strong></p>
       <dl class="datos">
@@ -906,7 +971,7 @@ function pintar() {
   const j = yo();
   document.body.classList.toggle('con-nav', !!j);
   let html;
-  if (errorCarga) html = `<p class="nota vacio">No se pudo cargar la ciudad: ${esc(errorCarga)}</p>`;
+  if (errorCarga) html = `<p class="nota vacio">No se pudo cargar la ciudad: ${esc(errorCarga)}</p>${SOLO ? '' : htmlOfertaSolo()}`;
   else if (!usuario) html = vista.pagina === 'barrio' && barrioPorId(vista.barrio)
     ? `<button data-accion="ir" data-pagina="mapa" class="plano volver">← Volver al mapa</button>${htmlBarrio(barrioPorId(vista.barrio))}`
     : htmlAcceso();
@@ -990,6 +1055,19 @@ document.addEventListener('submit', (ev) => {
 });
 
 (async function iniciar() {
+  if (SOLO) {
+    document.body.classList.add('modo-un-jugador');
+    $('#app').innerHTML = '<p class="nota vacio">Preparando tu ciudad… La primera vez puede tardar medio minuto.</p>';
+    try {
+      sb = await Solo.crear(recargarPronto);
+    } catch (e) {
+      $('#app').innerHTML = `<p class="nota vacio">No se pudo arrancar el modo un jugador en este navegador (${esc(e.message || e)}).</p>
+        <p class="pie-sesion"><button data-accion="salir" class="plano">Volver al modo en línea</button></p>`;
+      return;
+    }
+  } else {
+    sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  }
   const { data } = await sb.auth.getSession();
   usuario = data.session ? data.session.user : null;
   await cargar();
@@ -1005,5 +1083,20 @@ document.addEventListener('submit', (ev) => {
     .subscribe();
 
   // La energía sube sola: refrescar la cabecera de vez en cuando
-  setInterval(() => { $('#estado-jugador').innerHTML = htmlCabecera(); $('#medidores').innerHTML = htmlMedidores(); }, 5000);
+  let estabaPreso = false;
+  setInterval(() => {
+    $('#estado-jugador').innerHTML = htmlCabecera(); $('#medidores').innerHTML = htmlMedidores();
+    const j = yo();
+    const preso = !!(j && j.carcel_hasta && new Date(j.carcel_hasta) > new Date());
+    if (estabaPreso && !preso && !ocupado) pintar();
+    estabaPreso = preso;
+  }, 5000);
+
+  // El mapa cambia de forma entre móvil y pantalla ancha
+  let eraEstrecho = MAPA.estrecho();
+  window.addEventListener('resize', () => {
+    if (MAPA.estrecho() === eraEstrecho) return;
+    eraEstrecho = MAPA.estrecho();
+    if (vista.pagina === 'mapa' && !ocupado) pintar();
+  });
 })();

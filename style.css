@@ -179,22 +179,37 @@ label { display: block; font-size: .88rem; color: var(--suave); }
 /* ---------- Mapa (los colores del mapa son fijos, como en un plano impreso) ---------- */
 .mapa-marco { border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; }
 .mapa-ciudad { display: block; width: 100%; height: auto; }
-.mapa-ciudad .mar { fill: #9fd0e6; }
-.mapa-ciudad .rotulo-agua { fill: #3f7f9c; font-size: 15px; font-style: italic; text-anchor: middle; }
-.mapa-ciudad .puente { stroke: #8a6a4a; stroke-width: 12; stroke-linecap: butt; }
+.mapa-ciudad .bajos polygon { fill: #a9e0f2; stroke: #a9e0f2; stroke-width: 44; stroke-linejoin: round; }
+.mapa-ciudad .arena polygon { fill: #f1dfa8; stroke: #f1dfa8; stroke-width: 26; stroke-linejoin: round; }
+.mapa-ciudad .bajos, .mapa-ciudad .arena, .mapa-ciudad .suelo, .mapa-ciudad .borde, .mapa-ciudad .cinta, .mapa-ciudad .dato-fondo, .mapa-ciudad .marca-fondo { shape-rendering: geometricPrecision; }
+.mapa-ciudad .rotulo-agua { fill: #fff; font: italic 700 14px var(--texto); text-anchor: middle;
+  paint-order: stroke; stroke: #2f7fa3; stroke-width: 3; stroke-linejoin: round; }
+.mapa-ciudad .puente-borde { stroke: #5a3a1e; stroke-width: 18; fill: none; }
+.mapa-ciudad .puente { stroke: #c98e5e; stroke-width: 13; fill: none; }
+.mapa-ciudad .puente-tablas { stroke: #8a5a2b; stroke-width: 13; stroke-dasharray: 2 6; fill: none; }
 .mapa-ciudad .barrio { cursor: pointer; outline: none; }
-.mapa-ciudad .suelo { fill: #efe7d3; stroke: #d2c7ab; stroke-width: 1.5; }
-.mapa-ciudad .zona { stroke: rgb(0 0 0 / .12); stroke-width: 1; }
+.mapa-ciudad .suelo { fill: #8d939c; stroke: #5f656e; stroke-width: 2; stroke-linejoin: round; }
+.mapa-ciudad .raya { stroke: #f2ead8; stroke-width: 1.5; stroke-dasharray: 6 6; fill: none; }
+.mapa-ciudad .zona { stroke: rgb(0 0 0 / .25); stroke-width: 1; }
+.mapa-ciudad .zona-canto { stroke: rgb(0 0 0 / .28); stroke-width: 3; }
 .mapa-ciudad .borde { fill: none; stroke-width: 4; stroke-linejoin: round; }
-.mapa-ciudad .icono { font-size: 15px; text-anchor: middle; dominant-baseline: central; }
-.mapa-ciudad .nombre { font: 700 19px var(--titulos); text-anchor: middle; fill: #142033;
-  paint-order: stroke; stroke: #fff; stroke-width: 4; stroke-linejoin: round; }
-.mapa-ciudad .dato { font-size: 12px; text-anchor: middle; fill: #142033;
-  paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
-.mapa-ciudad .marca { font-size: 24px; text-anchor: middle; dominant-baseline: central; }
-.mapa-ciudad .barrio:hover .suelo, .mapa-ciudad .barrio:focus-visible .suelo { fill: #fff8e3; }
+.mapa-ciudad .cinta { stroke: #142033; stroke-width: 2; }
+.mapa-ciudad .nombre { font: 700 15px var(--titulos); text-anchor: middle; fill: #fff;
+  paint-order: stroke; stroke: #142033; stroke-width: 3.5; stroke-linejoin: round; }
+.mapa-ciudad .dato-fondo { fill: #fff; stroke: #142033; stroke-width: 1.5; }
+.mapa-ciudad .dato { font-size: 10.5px; text-anchor: middle; fill: #142033; }
+.mapa-ciudad .marca-fondo { fill: #fff; stroke: #e3a71f; stroke-width: 3; }
+.mapa-ciudad .marca { font-size: 17px; text-anchor: middle; dominant-baseline: central; }
+.mapa-ciudad .barrio.libre .zona { opacity: .55; }
+.mapa-ciudad .barrio:hover .suelo, .mapa-ciudad .barrio:focus-visible .suelo { fill: #a4aab3; }
 .mapa-ciudad .barrio:hover .borde, .mapa-ciudad .barrio:focus-visible .borde { stroke-width: 7; }
-.mapa-ciudad .barrio.mio .borde { stroke-width: 7; stroke-dasharray: 14 5; }
+.mapa-ciudad .barrio.mio .borde { stroke-width: 7; stroke-dasharray: 14 5; animation: desfile 1.2s linear infinite; }
+.mapa-ciudad .yo-mapa { animation: saltito 1s steps(2) infinite; }
+.mapa-ciudad .barco { animation: mecer 3s steps(3) infinite alternate; }
+@keyframes desfile { to { stroke-dashoffset: -19; } }
+@keyframes saltito { 50% { translate: 0 -3px; } }
+@keyframes mecer { to { translate: 6px 0; } }
+@media (prefers-reduced-motion: reduce) { .mapa-ciudad * { animation: none !important; } }
 .pista { margin-top: 8px; }
 .leyenda { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 8px 0 0; font-size: .85rem; color: var(--suave); }
 .leyenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; border: 1px solid rgb(0 0 0 / .2); vertical-align: -1px; }
@@ -241,9 +256,12 @@ label { display: block; font-size: .88rem; color: var(--suave); }
 .zona-barrio > h3 small { font: 400 .85rem var(--texto); color: var(--suave); }
 .edificio h4, .solar h4 { font: 700 1.2rem/1.2 var(--titulos); display: flex; align-items: center; gap: 8px; }
 .edificio-icono {
-  display: inline-grid; place-items: center; width: 38px; height: 38px; font-size: 1.3rem;
-  background: var(--hundido); border-radius: 10px;
+  display: inline-grid; place-items: center; width: 54px; height: 52px; flex: none;
+  background: linear-gradient(#cfeaf7 0 68%, #9fcf86 68%); border-radius: 10px; border: 1px solid var(--borde);
 }
+.edificio-icono svg { width: 48px; height: 46px; }
+.obra-dibujo svg { width: 36px; height: 34px; display: block; }
+.panorama { display: block; width: calc(100% + 28px); max-width: none; margin: -12px -14px 10px; border-radius: calc(var(--radio) - 2px) calc(var(--radio) - 2px) 0 0; }
 .edificio > button { align-self: flex-start; }
 .efecto { color: var(--olivo); white-space: nowrap; }
 .solar { border-style: dashed; background: transparent; }

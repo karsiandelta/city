@@ -275,6 +275,167 @@ const Pixel = (() => {
     return g;
   }
 
+
+  // ----- Edificios (sprites de 24 x 22, la base se apoya en la fila 20) -----
+  const VENT = '#9fd0e6', LUZ = '#ffe9a0', S = 20;
+  function bloque(g, x, alto, w, color, lado = 2) {
+    caja(g, x, S - alto, w, alto, color);
+    caja(g, x + w, S - alto, lado, alto, sombra(color, 0.78));
+  }
+  function ventanas(g, x, y, cols, filas, dx = 3, dy = 3, color = VENT) {
+    for (let r = 0; r < filas; r++) for (let c = 0; c < cols; c++) caja(g, x + c * dx, y + r * dy, 2, 2, color);
+  }
+  function toldo(g, x, y, w, color) {
+    for (let i = 0; i < w; i++) { const c = i % 2 ? '#ffffff' : color; pon(g, x + i, y, c); pon(g, x + i, y + 1, sombra(c, 0.88)); }
+  }
+  function arbol(g, x, alto, copa, color) {
+    caja(g, x + Math.floor(copa / 2) - 1, S - alto, 2, alto, '#7a4a26');
+    caja(g, x, S - alto - copa + 2, copa, copa - 1, color);
+    caja(g, x + 1, S - alto - copa + 1, copa - 2, 1, color);
+    pon(g, x + 1, S - alto - copa + 2, '#8fd47f'); pon(g, x + 2, S - alto - copa + 2, '#8fd47f');
+  }
+  const DIBUJOS = {
+    vivienda(g) {
+      bloque(g, 6, 15, 10, '#e8d5ae'); caja(g, 5, S - 16, 13, 1, '#8a5a4a');
+      ventanas(g, 7, S - 13, 3, 3, 3, 4); caja(g, 10, S - 3, 2, 3, '#6b3f1d');
+    },
+    tienda(g) {
+      bloque(g, 4, 8, 14, '#f2ead8'); caja(g, 3, S - 9, 17, 1, '#c23a2c');
+      caja(g, 8, S - 12, 6, 3, '#e3a71f'); caja(g, 9, S - 11, 4, 1, '#ffffff');
+      toldo(g, 4, S - 7, 14, '#c23a2c');
+      caja(g, 5, S - 4, 6, 3, VENT); caja(g, 13, S - 4, 3, 4, '#3f7d3a');
+    },
+    bar(g) {
+      bloque(g, 5, 9, 12, '#8a5a2b'); caja(g, 4, S - 10, 15, 1, '#3d2a18');
+      caja(g, 9, S - 14, 4, 1, '#ffffff'); caja(g, 9, S - 13, 4, 3, '#f2c230'); pon(g, 13, S - 12, '#f2c230');
+      toldo(g, 5, S - 7, 12, '#3f7d3a');
+      caja(g, 6, S - 4, 3, 3, LUZ); caja(g, 13, S - 4, 3, 3, LUZ); caja(g, 10, S - 4, 2, 4, '#3d2a18');
+    },
+    cine(g) {
+      bloque(g, 4, 12, 14, '#7a4fa3'); caja(g, 4, S - 13, 14, 1, '#573a78');
+      caja(g, 7, S - 11, 8, 3, '#ffffff'); caja(g, 8, S - 10, 3, 1, '#c23a2c'); caja(g, 12, S - 10, 2, 1, '#1b3f94');
+      caja(g, 3, S - 7, 17, 2, '#f2c230'); for (let x = 4; x < 19; x += 2) pon(g, x, S - 7, '#ffffff');
+      caja(g, 7, S - 4, 3, 4, '#c23a2c'); caja(g, 12, S - 4, 3, 4, '#c23a2c');
+    },
+    gimnasio(g) {
+      bloque(g, 4, 9, 14, '#5b8bd0'); caja(g, 3, S - 10, 17, 1, '#2b4c86');
+      caja(g, 5, S - 8, 12, 2, VENT);
+      caja(g, 6, S - 4, 1, 3, '#20242c'); caja(g, 7, S - 3, 4, 1, '#20242c'); caja(g, 11, S - 4, 1, 3, '#20242c');
+      caja(g, 15, S - 4, 2, 4, '#20242c');
+    },
+    granja(g) {
+      caja(g, 3, S - 12, 4, 12, '#d3d8df'); caja(g, 7, S - 12, 1, 12, '#9aa1ac');
+      caja(g, 3, S - 13, 5, 1, '#a8322a'); caja(g, 4, S - 14, 3, 1, '#c23a2c');
+      bloque(g, 10, 7, 9, '#c23a2c');
+      for (let i = 0; i < 4; i++) { caja(g, 9 + i, S - 8 - i, 11 - i * 2, 1, i ? '#7a3b2a' : '#5e2c1f'); caja(g, 20 - i, S - 8 - i, 2, 1, '#4a2218'); }
+      caja(g, 13, S - 5, 3, 5, '#f2ead8'); pon(g, 14, S - 9, '#f2ead8');
+      for (let x = 0; x < 3; x++) { pon(g, x * 2, S - 1, '#e3a71f'); pon(g, x * 2, S - 2, '#62b85c'); }
+    },
+    fabrica(g) {
+      caja(g, 4, S - 17, 3, 17, '#8a8f98'); caja(g, 4, S - 15, 3, 1, '#c23a2c');
+      pon(g, 5, S - 18, '#e6e9ee'); pon(g, 6, S - 19, '#d9dde3'); caja(g, 7, S - 20, 2, 1, '#d9dde3');
+      bloque(g, 8, 7, 12, '#b9bec7');
+      for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) caja(g, 8 + k * 4, S - 8 - i, 4 - i, 1, '#6c717a');
+      ventanas(g, 9, S - 5, 3, 1, 4, 0, LUZ); caja(g, 17, S - 3, 2, 3, '#3d4654');
+    },
+    taller(g) {
+      bloque(g, 4, 8, 14, '#d98a4a'); caja(g, 3, S - 9, 17, 1, '#7a4a26');
+      caja(g, 8, S - 12, 5, 1, '#3d4654'); caja(g, 10, S - 14, 1, 5, '#3d4654'); pon(g, 10, S - 12, '#d9dde3');
+      caja(g, 5, S - 6, 8, 6, '#8a8f98'); caja(g, 5, S - 5, 8, 1, '#6c717a'); caja(g, 5, S - 3, 8, 1, '#6c717a');
+      caja(g, 14, S - 6, 3, 2, VENT);
+    },
+    oficina(g) {
+      bloque(g, 7, 17, 8, '#4a78b8'); caja(g, 7, S - 18, 8, 1, '#2b4c86');
+      ventanas(g, 8, S - 16, 2, 5, 4, 3, '#bfe0f5');
+      caja(g, 10, S - 21, 1, 3, '#8a8f98'); pon(g, 10, S - 22, '#c23a2c'); caja(g, 10, S - 2, 2, 2, '#20242c');
+    },
+    mina(g) {
+      for (let i = 0; i < 9; i++) caja(g, 2 + i, S - 1 - i, 20 - i * 2, 1, i < 6 ? '#8a6a4a' : '#a58560');
+      for (let i = 0; i < 6; i++) pon(g, 3 + i * 3, S - 1 - (i % 3), '#735537');
+      caja(g, 9, S - 5, 6, 5, '#20242c'); caja(g, 8, S - 6, 8, 1, '#c98e5e'); caja(g, 8, S - 5, 1, 5, '#c98e5e'); caja(g, 15, S - 5, 1, 5, '#c98e5e');
+      caja(g, 17, S - 3, 4, 2, '#6c717a'); pon(g, 18, S - 4, '#e3a71f'); pon(g, 19, S - 4, '#f2c230'); pon(g, 17, S - 1, '#20242c'); pon(g, 20, S - 1, '#20242c');
+    },
+    planta(g) {
+      caja(g, 3, S - 10, 5, 10, '#d3d8df'); caja(g, 8, S - 10, 1, 10, '#9aa1ac'); caja(g, 4, S - 11, 3, 1, '#d3d8df'); caja(g, 3, S - 6, 5, 1, '#c23a2c');
+      caja(g, 10, S - 8, 4, 8, '#d3d8df'); caja(g, 14, S - 8, 1, 8, '#9aa1ac'); caja(g, 11, S - 9, 2, 1, '#d3d8df'); caja(g, 10, S - 5, 4, 1, '#1b3f94');
+      caja(g, 5, S - 13, 7, 1, '#e3a71f'); caja(g, 5, S - 13, 1, 2, '#e3a71f'); caja(g, 11, S - 13, 1, 4, '#e3a71f');
+      bloque(g, 16, 6, 4, '#3b93a8'); caja(g, 16, S - 7, 6, 1, '#27687a'); caja(g, 17, S - 4, 2, 2, LUZ);
+    },
+    montaje(g) {
+      bloque(g, 3, 7, 16, '#aebdd0'); caja(g, 3, S - 8, 18, 1, '#6f86a8'); caja(g, 5, S - 9, 14, 1, '#6f86a8'); caja(g, 8, S - 10, 8, 1, '#6f86a8');
+      caja(g, 6, S - 5, 10, 5, '#3d4654'); for (let x = 6; x < 16; x++) pon(g, x, S - 5, x % 2 ? '#f2c230' : '#20242c');
+      caja(g, 9, S - 2, 5, 1, '#c23a2c'); caja(g, 10, S - 3, 3, 1, '#c23a2c'); pon(g, 9, S - 1, '#20242c'); pon(g, 13, S - 1, '#20242c');
+    },
+    parque(g) {
+      caja(g, 1, S - 1, 22, 1, '#6fb85a');
+      arbol(g, 2, 4, 6, '#3f9a48'); arbol(g, 14, 6, 8, '#2f7d3a');
+      caja(g, 9, S - 3, 4, 1, '#a56a3c'); pon(g, 9, S - 2, '#7a4a26'); pon(g, 12, S - 2, '#7a4a26');
+      pon(g, 10, S - 1, '#e87bb0'); pon(g, 22, S - 1, '#f2c230'); pon(g, 1, S - 1, '#ffffff');
+    },
+    escuela(g) {
+      bloque(g, 3, 8, 16, '#f5e2b8'); caja(g, 2, S - 9, 19, 1, '#b5452f');
+      caja(g, 9, S - 13, 4, 5, '#f5e2b8'); caja(g, 8, S - 14, 6, 1, '#b5452f'); caja(g, 9, S - 15, 4, 1, '#b5452f'); caja(g, 10, S - 16, 2, 1, '#b5452f');
+      pon(g, 10, S - 12, '#ffffff'); pon(g, 11, S - 12, '#20242c');
+      ventanas(g, 4, S - 6, 2, 1, 3, 0); ventanas(g, 14, S - 6, 2, 1, 3, 0); caja(g, 10, S - 4, 2, 4, '#6b3f1d');
+    },
+    biblioteca(g) {
+      bloque(g, 4, 8, 14, '#e0d9c6'); for (const x of [5, 8, 13, 16]) caja(g, x, S - 7, 1, 7, '#ffffff');
+      caja(g, 3, S - 9, 17, 1, '#b9b3a6'); caja(g, 5, S - 10, 13, 1, '#d8d2c2'); caja(g, 7, S - 11, 9, 1, '#d8d2c2'); caja(g, 9, S - 12, 5, 1, '#d8d2c2');
+      caja(g, 10, S - 4, 2, 4, '#5a3a1e'); caja(g, 3, S, 17, 1, '#b9b3a6');
+    },
+    clinica(g) {
+      bloque(g, 5, 11, 12, '#ffffff'); caja(g, 4, S - 12, 15, 1, '#2f9c8c');
+      caja(g, 10, S - 10, 2, 4, '#c23a2c'); caja(g, 9, S - 9, 4, 2, '#c23a2c');
+      caja(g, 6, S - 4, 2, 2, VENT); caja(g, 14, S - 4, 2, 2, VENT); caja(g, 10, S - 4, 2, 4, '#9fd0e6');
+    },
+    solar(g) {
+      caja(g, 3, S - 1, 18, 1, '#c9b48a');
+      for (const x of [4, 19]) caja(g, x, S - 7, 1, 7, '#a56a3c');
+      for (let x = 4; x < 20; x++) pon(g, x, S - 6, x % 2 ? '#f2c230' : '#20242c');
+      caja(g, 9, S - 3, 5, 2, '#b9bec7'); caja(g, 10, S - 4, 3, 1, '#b9bec7');
+    },
+  };
+  const cacheEdificios = {};
+  function edificioG(tipo) {
+    const t = DIBUJOS[tipo] ? tipo : 'solar';
+    if (!cacheEdificios[t]) {
+      const g = rejilla(24, 23);
+      DIBUJOS[t](g);
+      contorno(g);
+      cacheEdificios[t] = rects(g);
+    }
+    return cacheEdificios[t];
+  }
+  const edificio = (tipo, clase) => svg(24, 23, edificioG(tipo), `edificio-sprite ${clase || ''}`, '');
+  const figuraG = (aspecto, nombre) => rects(figura(aspecto, nombre));
+
+  // Vista del barrio: sus edificios en fila, con el cielo según la hora real
+  function panorama(tipos, hora = new Date().getHours()) {
+    const n = Math.max(1, tipos.length);
+    const W = Math.max(150, n * 23 + 10), H = 46, suelo = 36;
+    const dia = hora >= 8 && hora < 19, tarde = (hora >= 19 && hora < 22) || (hora >= 6 && hora < 8);
+    const cielo = dia ? ['#8fd0f2', '#d3effb'] : tarde ? ['#f08a5d', '#f9d9a0'] : ['#131c3a', '#2a3a6e'];
+    let extra = '';
+    if (dia || tarde) {
+      extra += `<rect x="${W - 22}" y="${tarde ? 20 : 5}" width="8" height="8" fill="${tarde ? '#ffd27a' : '#ffe66b'}"/>`;
+      for (const [x, y, w] of [[12, 7, 14], [W * 0.45, 4, 10], [W * 0.7, 11, 12]]) {
+        extra += `<rect x="${Math.round(x)}" y="${y}" width="${w}" height="3" fill="#fff" opacity=".85"/><rect x="${Math.round(x) + 2}" y="${y - 2}" width="${w - 5}" height="2" fill="#fff" opacity=".85"/>`;
+      }
+    } else {
+      extra += `<rect x="${W - 22}" y="5" width="7" height="7" fill="#f4f1d0"/><rect x="${W - 20}" y="5" width="5" height="5" fill="#131c3a" opacity=".55"/>`;
+      for (let i = 0; i < 14; i++) extra += `<rect x="${(i * 37 + 9) % W}" y="${(i * 13) % 22 + 2}" width="1" height="1" fill="#fff"/>`;
+    }
+    const paso = n > 1 ? Math.min(23, (W - 34) / (n - 1)) : 0;
+    const casas = tipos.map((t, i) => `<g transform="translate(${(5 + i * paso).toFixed(1)} ${suelo - 21})">${edificioG(t)}</g>`).join('');
+    return svg(W, H,
+      `<defs><linearGradient id="cielo${hora}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cielo[0]}"/><stop offset="1" stop-color="${cielo[1]}"/></linearGradient></defs>`
+      + `<rect width="${W}" height="${H}" fill="url(#cielo${hora})"/>${extra}`
+      + `<rect y="${suelo - 1}" width="${W}" height="${H - suelo + 1}" fill="${dia ? '#7cc46a' : tarde ? '#6fae5e' : '#2f5a3a'}"/>`
+      + `<rect y="${suelo + 3}" width="${W}" height="5" fill="${dia || tarde ? '#8a8f98' : '#3d4654'}"/>`
+      + Array.from({ length: Math.ceil(W / 12) }, (_, i) => `<rect x="${i * 12 + 2}" y="${suelo + 5}" width="5" height="1" fill="#f2ead8"/>`).join('')
+      + casas, 'panorama', 'Vista del barrio');
+  }
+
   // ----- Salidas -----
   function avatar(aspecto, nombre, clase) {
     const g = figura(aspecto, nombre);
@@ -301,5 +462,5 @@ const Pixel = (() => {
       `escena ${clase || ''}`, `Casa de ${jugador.nombre}`);
   }
 
-  return { PALETAS, ESTILOS, completo, avatar, vehiculo: soloVehiculo, escena };
+  return { PALETAS, ESTILOS, completo, avatar, vehiculo: soloVehiculo, escena, edificio, edificioG, figuraG, panorama };
 })();
