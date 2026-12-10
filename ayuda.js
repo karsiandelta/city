@@ -197,7 +197,15 @@ function htmlAyuda() {
     ]],
     ['🎮', 'Modo de un jugador', [
       ['¿Qué es?', `<p>Una partida privada, con las mismas reglas, que funciona dentro de tu navegador. Se entra con «Jugar en solitario» en la pantalla de inicio. La primera vez descarga unos 17 MB.</p>`],
-      ['¿Quiénes son los demás vecinos?', `<p>Son 18 vecinos simulados que llegan durante el primer minuto: alquilan, trabajan, compran, gobiernan los otros barrios y abren tiendas. Solo actúan mientras tienes el juego abierto.</p>`],
+      ['¿Quiénes son los demás vecinos?', `<p>Son vecinos simulados que se comportan como jugadores: la ciudad empieza con un alcalde en cada barrio y tres vecinos en el tuyo, y después va llegando gente nueva (hasta 26).</p>${lista([
+        'Cada uno tiene su <strong>carácter</strong>: currantes, comerciantes, estudiosos, fiesteros, industriales, ahorradores y algún pillo.',
+        'Siguen un <strong>horario</strong> con la hora real: trabajan sobre todo por la mañana y por la tarde, salen por la noche y de madrugada casi todos duermen.',
+        'Atienden sus necesidades: buscan piso y el trabajo mejor pagado, comen cuando están cansados y se divierten cuando están tristes.',
+        '<strong>Compran en las tiendas, también en la tuya</strong>, si el precio es razonable (hasta un 40 % sobre el orientativo), y compran vehículos y ordenadores que pongas a la venta.',
+        'Abren tiendas, fabrican, ahorran en el banco, compran ropa, reforman su casa y alguno acaba en la cárcel.',
+        'Los alcaldes construyen lo que le falta a su barrio y ajustan los impuestos.',
+        'Hablan en el chat de lo que les pasa de verdad y <strong>te contestan</strong> si escribes.'])}`],
+      ['¿Pasa el tiempo si no juego?', `<p>Sí. Al volver, la ciudad se pone al día: los vecinos han trabajado, comprado y construido mientras no estabas (se simula como mucho el equivalente a un buen rato, para no hacerte esperar), y pueden haber llegado vecinos nuevos.</p>`],
       ['¿Dónde se guarda la partida?', `<p>Solo en ese dispositivo y ese navegador. Si borras los datos del navegador o juegas en modo incógnito, se pierde. No se mezcla con el multijugador: son dos partidas distintas.</p>`],
       ['¿Cómo vuelvo al modo en línea o empiezo de cero?', `<p>En <strong>Mi vida</strong>, abajo del todo: «Salir al modo en línea» (la partida se conserva) y «Borrar la partida».</p>`],
     ]],

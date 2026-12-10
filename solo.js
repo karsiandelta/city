@@ -13,12 +13,10 @@ const Solo = (() => {
   const botId = (n) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
 
   const NOMBRES = ['Lucía', 'Mateo', 'Carmen', 'Hugo', 'Paula', 'Íker', 'Noa', 'Dani', 'Valeria', 'Bruno', 'Elena',
-    'Marcos', 'Sara', 'Leo', 'Aitana', 'Óscar', 'Irene', 'Rubén', 'Alba', 'Tomás'];
-  const FRASES = ['¡Buenos días, barrio!', '¿Alguien sabe si hoy hay mercadillo?', 'El pan de hoy está buenísimo.',
-    'Menudo turno llevo… necesito un café.', '¿Quién se apunta a dar un paseo por el parque?', 'A ver si el alcalde construye un cine.',
-    'Estoy ahorrando para un patinete.', 'Hoy me ha tocado el rasca. Bueno, casi.', '¡Qué bien se vive aquí!',
-    'Se buscan vecinos con ganas de trabajar.', 'El almacén anda justo de materiales.', '¿Habéis visto los precios del mercado?',
-    'Me acabo de mudar, ¡hola a todos!', 'Voy a la biblioteca un rato.', 'Este fin de semana, reforma en casa.'];
+    'Marcos', 'Sara', 'Leo', 'Aitana', 'Óscar', 'Irene', 'Rubén', 'Alba', 'Tomás', 'Nerea', 'Gael', 'Lola', 'Adrián',
+    'Martina', 'Pablo', 'Inés', 'Samuel'];
+  // Cada vecino tiene su forma de ser, que decide a qué dedica el tiempo
+  const CARACTERES = ['currante', 'comerciante', 'estudioso', 'fiestero', 'industrial', 'currante', 'pillo', 'ahorrador'];
   const TIENDAS = [['La Tahona', '🥖'], ['Dulce Esquina', '🎂'], ['El Rincón', '🎁'], ['Pizzería Roma', '🍕'],
     ['Café Central', '☕'], ['Helados Polo', '🍦'], ['Libros y Más', '📚'], ['Zapas', '👟']];
 
@@ -60,6 +58,7 @@ const Solo = (() => {
         as $f$ select nullif(current_setting('solo.uid', true), '')::uuid $f$;
       create schema if not exists solo;
       create table if not exists solo.estado (clave text primary key, valor text not null);
+      create table if not exists solo.vecinos (id uuid primary key, caracter text not null, desfase int not null default 0);
     `);
     const { rows } = await db.query(`select valor from solo.estado where clave = 'version'`);
     if (!rows.length || rows[0].valor !== version) {
@@ -87,26 +86,69 @@ const Solo = (() => {
       if (uid !== YO) await db.query(`select set_config('solo.uid', $1, false)`, [YO]);
     }
   }
-  const comoBot = async (uid, nombre, args) => { try { return await accion(uid, nombre, args); } catch (e) { return null; } };
+  // Errores que no son "del juego" (reglas que dicen que no): sirven para las pruebas
+  const raros = [];
+  const anota = (nombre, e) => { if (e && e.code !== 'P0001' && raros.length < 50) raros.push(`${nombre}: ${e.message}`); };
+  const comoBot = async (uid, nombre, args) => { try { return await accion(uid, nombre, args); } catch (e) { anota(nombre, e); return null; } };
+  const intenta = async (uid, nombre, args) => { try { await accion(uid, nombre, args); return true; } catch (e) { anota(nombre, e); return false; } };
   const uno = async (sql, params) => (await db.query(sql, params)).rows[0] || null;
+  const todos = async (sql, params) => (await db.query(sql, params)).rows;
+  const estado = async (clave) => { const r = await uno(`select valor from solo.estado where clave = $1`, [clave]); return r ? r.valor : null; };
+  const guarda = (clave, valor) => db.query(`insert into solo.estado values ($1, $2)
+    on conflict (clave) do update set valor = excluded.valor`, [clave, String(valor)]);
+  const baraja = (lista) => [...lista].sort(() => Math.random() - 0.5);
 
   // ---------- Vecinos simulados ----------
-  // Llegan cuando el jugador ya tiene su barrio, de uno en uno y sin frenar
-  // la partida: primero alcaldes para los barrios libres y luego más vecinos,
-  // la mitad de ellos en tu barrio.
-  const VECINOS = 18;
+  // Se comportan como jugadores de verdad: tienen carácter y horario, atienden
+  // primero sus necesidades (casa, trabajo, comer, pasarlo bien), compran en
+  // las tiendas (también en la tuya), montan negocios, charlan con sentido y
+  // te contestan. La ciudad empieza con sus alcaldes y unos pocos vecinos, y
+  // va llegando gente nueva con el tiempo, también mientras no juegas.
+  const FUNDADORES = 14;                 // 11 alcaldes y 3 vecinos en tu barrio
+  const MAXIMO = 26;
+  const CADA_LLEGADA = 4 * 60 * 1000;    // después llega un vecino nuevo cada 4 minutos
+
+  async function objetivo() {
+    let inicio = await estado('inicio');
+    if (!inicio) { inicio = Date.now(); await guarda('inicio', inicio); }
+    return Math.min(MAXIMO, NOMBRES.length, FUNDADORES + Math.floor((Date.now() - Number(inicio)) / CADA_LLEGADA));
+  }
+
+  function aspectoAlAzar() {
+    const P = Pixel.PALETAS;
+    return {
+      piel: elige(P.piel), pelo: elige(Object.keys(Pixel.ESTILOS.pelo)), pelo_color: elige(P.pelo),
+      torso: elige(['liso', 'liso', 'rayas']), torso_color: elige(P.ropa), pantalon_color: elige(['#2b3a67', '#20242c', '#5a4632', '#3d4654', '#8a8f98']),
+      pared: elige(P.pared), tejado: elige(P.tejado), puerta: elige(P.puerta),
+    };
+  }
+  async function ponte(id, cambios) {
+    const r = await uno(`select aspecto from public.jugadores where id = $1`, [id]);
+    const a = { ...((r && r.aspecto) || {}) };
+    for (const [k, v] of Object.entries(cambios)) a[k] = k === 'extras' ? [...new Set([...(a.extras || []), ...v])] : v;
+    return intenta(id, 'vestir', { p_aspecto: a });
+  }
+
   async function llegaVecino() {
     const yo = await uno(`select barrio, nombre from public.jugadores where id = $1`, [YO]);
     if (!yo) return false;
     const hay = (await uno(`select count(*)::int as n from public.jugadores where id <> $1`, [YO])).n;
-    if (hay >= VECINOS || hay >= NOMBRES.length) return false;
+    if (hay >= await objetivo()) return false;
     const id = botId(hay + 1);
     const nombre = NOMBRES[hay].toLowerCase() === yo.nombre.toLowerCase() ? `${NOMBRES[hay]} II` : NOMBRES[hay];
     await db.query(`insert into auth.users values ($1) on conflict do nothing`, [id]);
     const libre = await uno(`select 1 as x from public.barrios where alcalde is null limit 1`);
-    const barrio = libre ? null : (hay % 2 ? yo.barrio : azar(12));
-    try { await comoBot(id, 'registrar', { p_nombre: nombre, p_barrio: barrio }); } catch (e) { return false; }
-    await vivir(id);
+    const barrio = libre ? null : (hay < FUNDADORES || Math.random() < 0.4 ? yo.barrio : azar(12));
+    if (!(await intenta(id, 'registrar', { p_nombre: nombre, p_barrio: barrio }))) return false;
+    await db.query(`insert into solo.vecinos values ($1, $2, $3) on conflict do nothing`,
+      [id, CARACTERES[hay % CARACTERES.length], azar(5) - 2]);
+    await intenta(id, 'vestir', { p_aspecto: aspectoAlAzar() });
+    await vivir(id, { callado: true, sinHorario: true });
+    if (hay >= FUNDADORES) {
+      const j = await leer(id);
+      if (j) await di(id, elige([`¡Hola! Soy ${j.nombre}, me acabo de mudar a ${j.barrio_nombre}.`, 'Vecina nueva por aquí. ¿Dónde se desayuna bien en este barrio?',
+        `Recién llegado a ${j.barrio_nombre}. ¿Algún consejo para encontrar trabajo?`, '¡Buenas! Acabo de llegar con las maletas. Encantado.']));
+    }
     return true;
   }
   let poblando = false;
@@ -114,7 +156,7 @@ const Solo = (() => {
     if (poblando) return;
     poblando = true;
     try {
-      for (let i = 0; i < VECINOS; i++) {
+      for (let i = 0; i < MAXIMO; i++) {
         if (!(await enCola(llegaVecino))) break;
         if (i % 3 === 2) alCambiar();
       }
@@ -123,78 +165,436 @@ const Solo = (() => {
     alCambiar();
   }
 
-  // Un vecino simulado hace una cosa razonable según cómo esté
-  async function vivir(id) {
-    const j = await uno(`select j.*, (b.alcalde = j.id) as alcalde, b.fondos, b.alimentos, b.materiales, b.bienes,
-        least(10, 1 + j.xp / 100) as nivel
-      from public.jugadores j join public.barrios b on b.id = j.barrio where j.id = $1`, [id]);
-    if (!j) return;
-    await comoBot(id, 'actualizar');
+  const leer = (id) => uno(`select j.*, coalesce(v.caracter, 'currante') as caracter, coalesce(v.desfase, 0) as desfase,
+      (b.alcalde = j.id) as alcalde, b.fondos, b.alimentos, b.materiales, b.bienes, b.impuesto, b.nombre as barrio_nombre,
+      least(10, 1 + j.xp / 100) as nivel, (j.carcel_hasta is not null and j.carcel_hasta > now()) as preso
+    from public.jugadores j join public.barrios b on b.id = j.barrio left join solo.vecinos v on v.id = j.id
+    where j.id = $1`, [id]);
+  const hayEn = async (barrio, tipo) => !!(await uno(`select 1 as x from public.edificios where barrio = $1 and tipo = $2 limit 1`, [barrio, tipo]));
+  const lugar = (barrio, tipo) => uno(`select id from public.edificios where barrio = $1 and tipo = $2 order by random() limit 1`, [barrio, tipo]);
 
-    if (!j.casa && j.dinero >= 20) {
-      const casa = await uno(`select e.id from public.edificios e where e.barrio = $1 and e.tipo = 'vivienda'
-        and (select count(*) from public.jugadores x where x.casa = e.id) < e.capacidad order by random() limit 1`, [j.barrio]);
-      if (casa) return comoBot(id, 'alquilar', { p_edificio: casa.id });
-    }
-    if (!j.trabajo) {
-      const puesto = await uno(`select e.id from public.edificios e where e.barrio = $1 and e.puesto is not null
-        and (select count(*) from public.jugadores x where x.trabajo = e.id) < e.plazas order by random() limit 1`, [j.barrio]);
-      if (puesto) return comoBot(id, 'contratar', { p_edificio: puesto.id });
-    }
-
-    const tirada = Math.random();
-    if (j.alcalde && tirada < 0.3) return gobernar(id, j);
-    if (tirada < 0.38) return comoBot(id, 'decir', { p_texto: elige(FRASES) });
-    if (tirada < 0.5) return comerciante(id, j);
-    if (j.energia < 30) return comoBot(id, 'comprar', { p_producto: elige([1, 2, 3]) });
-    if (j.felicidad < 50) {
-      const sitio = await uno(`select id from public.edificios where barrio = $1 and tipo in ('parque', 'bar', 'cine')
-        order by random() limit 1`, [j.barrio]);
-      if (sitio) return comoBot(id, 'ocio', { p_edificio: sitio.id });
-    }
-    if (tirada < 0.6) return comoBot(id, 'encargo', { p_tipo: elige(['perros', 'reparto', 'pesca', 'chatarra']) });
-    if (tirada < 0.66) return comoBot(id, 'rasca');
-    return comoBot(id, 'trabajar');
+  // Momento del día de cada vecino (unos madrugan y otros trasnochan)
+  function fase(desfase) {
+    const h = (new Date().getHours() - desfase + 24) % 24;
+    return h < 7 ? 'noche' : h < 13 ? 'manana' : h < 16 ? 'mediodia' : h < 20 ? 'tarde' : 'velada';
   }
 
-  // El alcalde simulado construye cuando puede y equilibra el almacén en el mercado
-  async function gobernar(id, j) {
-    if (j.materiales < 15 && j.fondos > 150) return comoBot(id, 'comerciar', { p_recurso: 'materiales', p_cantidad: 8 });
-    if (j.alimentos < 15 && j.fondos > 100) return comoBot(id, 'comerciar', { p_recurso: 'alimentos', p_cantidad: 10 });
-    for (const r of ['alimentos', 'materiales', 'bienes']) {
-      if (j[r] > 90) return comoBot(id, 'comerciar', { p_recurso: r, p_cantidad: -15 });
-    }
-    if (j.fondos > 700) {
-      return comoBot(id, 'construir', { p_tipo: elige(['vivienda', 'bar', 'cine', 'granja', 'fabrica', 'taller', 'mina',
-        'biblioteca', 'gimnasio', 'parque', 'planta', 'tienda']) });
-    }
-    return null;
+  // ----- Lo que dicen -----
+  async function di(id, texto) {
+    const j = await uno(`select barrio from public.jugadores where id = $1`, [id]);
+    if (!j || !texto) return false;
+    // No repetir lo que ya se ha dicho hace poco en el barrio
+    const reciente = await uno(`select 1 as x from (select texto from public.mensajes where barrio = $1 order by id desc limit 15) m
+      where m.texto = $2`, [j.barrio, texto]);
+    if (reciente) return false;
+    return intenta(id, 'decir', { p_texto: texto.slice(0, 200) });
+  }
+  const sinTildes = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const NOMBRE_EVENTO = { fiesta: 'fiesta mayor', mercadillo: 'mercadillo', cosecha: 'racha productiva', feria: 'feria' };
+
+  // Algo que decir según cómo le va y cómo está el barrio
+  async function ocurrencia(j, f) {
+    const ev = await uno(`select e.barrio, e.tipo, b.nombre from privado.evento() e join public.barrios b on b.id = e.barrio`);
+    const curro = j.trabajo ? await uno(`select nombre, puesto from public.edificios where id = $1`, [j.trabajo]) : null;
+    const tienda = await uno(`select nombre from public.tiendas where dueno = $1`, [j.id]);
+    const o = [];
+    o.push(...{
+      manana: ['¡Buenos días, barrio!', 'Buenos días. Primer café y a trabajar.', 'Qué sueño… ¿alguien más ha madrugado?'],
+      mediodia: ['¿Qué hay hoy de menú del día?', 'Hora de comer, que con el estómago vacío no rindo.', 'Buen provecho a todos.'],
+      tarde: ['¿Qué tal lleváis la tarde?', 'Un turno más y lo dejo por hoy.', 'Se me está haciendo larga la tarde.'],
+      velada: ['¿Quién se apunta a tomar algo?', 'Por fin en casa. Menudo día.', 'Buenas noches, vecinos.'],
+      noche: ['¿Alguien despierto a estas horas?', 'No puedo dormir. Mañana estaré para el arrastre.'],
+    }[f]);
+    if (ev && ev.barrio === j.barrio) o.push(`¡Hoy hay ${NOMBRE_EVENTO[ev.tipo]} en el barrio! Hay que aprovechar.`, `Con la ${NOMBRE_EVENTO[ev.tipo]} de hoy se nota el ambiente.`);
+    else if (ev) o.push(`Dicen que hoy hay ${NOMBRE_EVENTO[ev.tipo]} en ${ev.nombre}. Qué envidia.`);
+    if (curro) o.push(`Hoy en ${curro.nombre} no hemos parado.`, `Ser ${curro.puesto.toLowerCase()} tiene lo suyo, pero paga las facturas.`);
+    else o.push('Sigo sin trabajo. Si alguien sabe de algo, que avise.');
+    if (!j.casa) o.push('Necesito encontrar piso ya, así no hay quien descanse.');
+    if (j.energia < 35) o.push('Estoy reventado. Necesito un café doble.', 'No me queda energía ni para subir las escaleras.');
+    if (j.felicidad > 80) o.push('¡Qué bien se vive aquí!', 'Hoy estoy de un humor estupendo.');
+    if (j.felicidad < 40) o.push('Llevo una racha regular. Me hace falta un plan.', 'Necesito desconectar un poco.');
+    if (j.impuesto >= 18) o.push(`Con el ${j.impuesto} % de impuestos no hay quien ahorre.`, `¿El ${j.impuesto} % de impuestos? El alcalde se está pasando.`);
+    if (j.impuesto <= 6) o.push(`Da gusto cobrar con solo un ${j.impuesto} % de impuestos.`);
+    if (j.alimentos < 15) o.push('En el mercado casi no queda comida. Hacen falta manos en la granja.', 'Los precios del pan están por las nubes.');
+    if (j.materiales < 10) o.push('El almacén anda justo de materiales; así no se puede construir nada.');
+    if (j.dinero > 600) o.push('Estoy pensando en darme un capricho.', 'Este mes he ahorrado bastante.');
+    if (j.dinero < 25) o.push('Estoy sin blanca hasta el próximo turno.', 'A ver si cobro pronto, que no me llega.');
+    if (tienda) o.push(`Pasaos por «${tienda.nombre}», que tengo género fresco.`, `En «${tienda.nombre}» hay buenos precios hoy.`);
+    if (j.fama >= 30) o.push('Yo no he sido. Que conste.', 'Últimamente veo mucha policía por el barrio…');
+    if (j.caracter === 'estudioso') o.push('He sacado un libro buenísimo de la biblioteca.', 'Estudiando un poco cada día se llega lejos.');
+    if (j.caracter === 'industrial') o.push('¿Alguien vende acero? Pago bien.', 'Algún día fabricaré mi propio coche.');
+    if (j.caracter === 'ahorrador') o.push('El dinero, al banco: un 2 % al día no es poco.');
+    if (j.caracter === 'fiestero') o.push('¿Plan para esta noche? Yo invito a la primera.', 'Este barrio necesita más fiestas.');
+    if (j.alcalde) o.push('Como alcalde, escucho propuestas: ¿qué le falta al barrio?', `Las arcas del barrio tienen ${j.fondos} ¤. Poco a poco.`);
+    return elige(o);
   }
 
-  // Algunos vecinos abren tienda y la mantienen surtida, para que haya dónde comprar
+  // Respuesta a lo que ha dicho otra persona (tú o un vecino)
+  async function respuesta(j, m) {
+    const t = sinTildes(m.texto), n = m.nombre, tuyo = m.jugador === YO;
+    if (/trabaj|curro|empleo|puesto|sueldo/.test(t)) {
+      const v = await uno(`select e.nombre, e.puesto, e.salario from public.edificios e where e.barrio = $1 and e.puesto is not null
+        and (select count(*) from public.jugadores x where x.trabajo = e.id) < e.plazas order by e.salario desc limit 1`, [j.barrio]);
+      return v ? `En ${v.nombre} buscan ${v.puesto.toLowerCase()}: pagan ${v.salario} ¤ por turno.` : 'Ahora mismo está todo cogido. Harían falta más negocios en el barrio.';
+    }
+    if (/tienda|vend|compr|precio|oferta|genero/.test(t)) {
+      const suya = await uno(`select nombre from public.tiendas where dueno = $1`, [m.jugador]);
+      return suya ? elige([`Luego me paso por «${suya.nombre}» a ver qué tienes.`, `En «${suya.nombre}» compré el otro día. Si no subes precios, vuelvo.`])
+        : elige(['Si alguien abre una tienda con buenos precios, yo compro.', 'Aquí hace falta de todo: helados, pizzas, libros…']);
+    }
+    if (/alcalde|impuesto|constru|obra|solar/.test(t)) {
+      const falta = [];
+      for (const [tipo, nombre] of [['bar', 'un bar'], ['cine', 'un cine'], ['biblioteca', 'una biblioteca'], ['gimnasio', 'un gimnasio'], ['mina', 'una mina'], ['escuela', 'una escuela']]) {
+        if (!(await hayEn(j.barrio, tipo))) falta.push(nombre);
+      }
+      if (j.impuesto >= 18) return `Lo primero, bajar ese ${j.impuesto} % de impuestos.`;
+      return falta.length ? `A este barrio le vendría bien ${elige(falta)}.` : 'La verdad es que el barrio está bastante completo.';
+    }
+    if (/cine|bar|parque|fiesta|plan|quedamos|paseo|tomar algo|cerveza/.test(t)) return elige(['¡Me apunto!', 'Yo voy, pero salgo tarde de trabajar.', 'Cuenta conmigo.', 'Hoy no puedo, estoy sin un duro.']);
+    if (/dinero|pasta|prest|pobre|caro|rico/.test(t)) return elige(['Aquí el que no trabaja no come.', 'Yo voy justo también, no creas.', 'Mételo en el banco, que da intereses.']);
+    if (/policia|carcel|robo|robar|ladron/.test(t)) return elige(['Yo de eso no sé nada…', 'Cuidado, que luego te fichan y no te contratan en ningún sitio.']);
+    if (/\b(hola|buenas|buenos dias|hey|saludos|que tal)\b/.test(t)) return elige([`¡Hola, ${n}! ¿Qué tal va el día?`, `¡Buenas, ${n}!`, `Hombre, ${n}. Por aquí, tirando.`]);
+    if (/adios|hasta luego|hasta manana|buenas noches|me voy/.test(t)) return elige([`¡Hasta luego, ${n}!`, `Descansa, ${n}.`, 'Nos vemos por el barrio.']);
+    if (/gracias/.test(t)) return elige(['¡A ti!', 'Para eso estamos.', 'Nada, hombre.']);
+    if (/\?/.test(m.texto)) return elige(['Ni idea, la verdad.', 'Pregúntale al alcalde, que para eso está.', 'Yo diría que sí.', 'Uf, depende del día.']);
+    if (!tuyo && Math.random() < 0.5) return null;
+    return elige([`Ya ves, ${n}.`, 'Totalmente de acuerdo.', 'Ja, ja, qué cosas tienes.', 'Eso mismo pensaba yo.', 'Pues sí.', `Bien dicho, ${n}.`]);
+  }
+
+  async function charlar(id, j, f) {
+    // A veces contesta a lo último que se ha dicho en su barrio
+    const m = await uno(`select * from public.mensajes where barrio = $1 order by id desc limit 1`, [j.barrio]);
+    if (m && m.jugador !== id && Date.now() - new Date(m.t).getTime() < 10 * 60 * 1000 && Math.random() < 0.4) {
+      const r = await respuesta(j, m);
+      if (r && await di(id, r)) return true;
+    }
+    return di(id, await ocurrencia(j, f));
+  }
+
+  // Cuando tú escribes en el chat, algún vecino de tu barrio te contesta
+  async function contestarte() {
+    const yo = await uno(`select barrio from public.jugadores where id = $1`, [YO]);
+    const m = yo && await uno(`select * from public.mensajes where jugador = $1 order by id desc limit 1`, [YO]);
+    if (!m) return;
+    const cerca = await todos(`select id from public.jugadores where id <> $1 and barrio = $2
+      and (carcel_hasta is null or carcel_hasta < now()) order by random() limit $3`, [YO, yo.barrio, Math.random() < 0.35 ? 2 : 1]);
+    for (const v of cerca) {
+      const j = await leer(v.id);
+      const r = j && await respuesta(j, m);
+      if (r) await di(v.id, r);
+    }
+  }
+
+  // ----- Necesidades -----
+  async function buscaTrabajo(id, j, soloMejor) {
+    const actual = soloMejor && j.trabajo ? await uno(`select salario from public.edificios where id = $1`, [j.trabajo]) : null;
+    const puestos = await todos(`select e.id, e.salario from public.edificios e where e.barrio = $1 and e.puesto is not null
+      and e.id is distinct from $2 and (select count(*) from public.jugadores x where x.trabajo = e.id) < e.plazas
+      order by e.salario desc limit 5`, [j.barrio, j.trabajo]);
+    for (const p of puestos) {
+      if (actual && p.salario < actual.salario * 1.25) break;
+      if (await intenta(id, 'contratar', { p_edificio: p.id })) return true;
+    }
+    return false;
+  }
+
+  // Compra en la tienda de otro jugador (la tuya incluida) si el precio es razonable
+  async function compraEnTienda(id, j, condicion) {
+    const o = await uno(`select o.tienda, o.producto from public.ofertas o
+        join public.tiendas t on t.id = o.tienda join public.productos p on p.id = o.producto
+      where t.dueno <> $1 and o.precio <= $2 and o.precio <= p.precio * 1.4 and (not p.casa or $4::boolean)
+        and (case p.recurso when 'alimentos' then t.alimentos else t.bienes end) >= p.cantidad and ${condicion}
+      order by (t.barrio = $3) desc, random() limit 1`, [id, j.dinero, j.barrio, !!j.casa]);
+    return !!o && intenta(id, 'comprar_en', { p_tienda: o.tienda, p_producto: o.producto });
+  }
+
+  async function come(id, j) {
+    if (Math.random() < 0.5 && await compraEnTienda(id, j, 'p.energia > 0')) return true;
+    const plato = j.dinero >= 25 ? 3 : j.dinero >= 12 ? 2 : 1;
+    if (await intenta(id, 'comprar', { p_producto: plato })) return true;
+    return compraEnTienda(id, j, 'p.energia > 0');
+  }
+
+  async function seDivierte(id, j) {
+    if (j.felicidad >= 100) return false;
+    if (Math.random() < 0.4 && await compraEnTienda(id, j, 'p.felicidad > 0')) return true;
+    const gustos = j.dinero > 60 ? ['cine', 'bar', 'parque'] : j.dinero > 20 ? ['bar', 'parque'] : ['parque'];
+    for (const tipo of gustos) {
+      const sitio = await lugar(j.barrio, tipo);
+      if (sitio && await intenta(id, 'ocio', { p_edificio: sitio.id })) return true;
+    }
+    if (j.dinero > 90 && await intenta(id, 'comprar', { p_producto: 4 })) return true;
+    return intenta(id, 'encargo', { p_tipo: 'perros' });
+  }
+
+  async function mudanza(id, j) {
+    const destino = await uno(`select b.id from public.barrios b where b.id <> $1 and exists (
+        select 1 from public.edificios e where e.barrio = b.id and e.tipo = 'vivienda'
+          and (select count(*) from public.jugadores x where x.casa = e.id) < e.capacidad)
+      order by b.impuesto, random() limit 1`, [j.barrio]);
+    return !!destino && intenta(id, 'mudarse', { p_barrio: destino.id });
+  }
+
+  // ----- A qué dedican el tiempo -----
+  async function deCompras(id, j) {
+    // Algo grande: un vehículo, un ordenador o un móvil a la venta en alguna tienda
+    const a = await uno(`select a.tienda, a.articulo, x.tipo from public.anuncios a
+        join public.tiendas t on t.id = a.tienda join public.articulos x on x.id = a.articulo
+      where t.dueno <> $1 and a.cantidad > 0 and a.precio <= x.precio * 1.3 and a.precio * 2 <= $2
+        and ((x.tipo = 'producto' and not exists (select 1 from public.inventario i
+               where i.jugador = $1 and i.articulo = a.articulo and i.cantidad > 0))
+          or (x.tipo <> 'producto' and $3::boolean and a.precio <= x.precio))
+      order by random() limit 1`, [id, j.dinero, j.caracter === 'industrial']);
+    if (a && await intenta(id, 'comprar_articulo', { p_tienda: a.tienda, p_articulo: a.articulo })) {
+      if (['coche', 'bici', 'patinete'].includes(a.articulo)) {
+        await ponte(id, { vehiculo: a.articulo });
+        await di(id, elige([`¡Me he comprado ${a.articulo === 'bici' ? 'una bici' : `un ${a.articulo}`}! Se acabó ir andando.`, 'Estreno vehículo. A ver quién me alcanza ahora.']));
+      }
+      return true;
+    }
+    if (j.felicidad < 90 && await compraEnTienda(id, j, '(p.felicidad > 0 or p.xp > 0)')) return true;
+    return false;
+  }
+
+  async function caprichos(id, j) {
+    if (j.casa && j.casa_nivel < 3 && j.dinero > [200, 500, 1000][j.casa_nivel] * 2.5 && await intenta(id, 'reformar')) return true;
+    const p = await uno(`select id, ranura from public.prendas where precio * 3 <= $1 and not (id = any ($2::text[]))
+      and (ranura <> 'casa' or $3::boolean) order by random() limit 1`, [j.dinero, j.armario || [], !!j.casa]);
+    if (!p || !(await intenta(id, 'comprar_prenda', { p_id: p.id }))) return false;
+    await ponte(id, p.ranura === 'casa' ? { extras: [p.id] } : { [p.ranura]: p.id });
+    return true;
+  }
+
+  async function estudia(id, j) {
+    if (j.nivel >= 10) return false;
+    if (j.dinero > 60 && j.energia >= 20 && await hayEn(j.barrio, 'escuela') && await intenta(id, 'estudiar')) return true;
+    const biblio = await lugar(j.barrio, 'biblioteca');
+    if (biblio && await intenta(id, 'ocio', { p_edificio: biblio.id })) return true;
+    return compraEnTienda(id, j, 'p.xp > 0');
+  }
+
+  async function banco(id, j) {
+    if (j.dinero > 250) return intenta(id, 'depositar', { p_cantidad: Math.floor(j.dinero * (j.caracter === 'ahorrador' ? 0.6 : 0.4)) });
+    return false;
+  }
+
+  // Tendero: abre su tienda, la surte, ajusta precios y vende lo que fabrica
   async function comerciante(id, j) {
     const t = await uno(`select * from public.tiendas where dueno = $1`, [id]);
     if (!t) {
-      if (j.nivel < 2 || j.dinero < 320) return comoBot(id, 'trabajar');
-      const libres = TIENDAS.filter(([n]) => n);
-      const [nombre, icono] = elige(libres);
-      return comoBot(id, 'abrir_tienda', { p_nombre: `${nombre} de ${j.nombre}`.slice(0, 24), p_icono: icono });
+      if (j.nivel < 2 || j.dinero < 330 || (j.caracter !== 'comerciante' && Math.random() < 0.95)) return false;
+      const [nombre, icono] = elige(TIENDAS);
+      if (!(await intenta(id, 'abrir_tienda', { p_nombre: `${nombre} de ${j.nombre}`.slice(0, 24), p_icono: icono }))) return false;
+      await di(id, `¡He abierto «${`${nombre} de ${j.nombre}`.slice(0, 24)}»! Os espero a todos.`);
+      return true;
     }
-    if (t.alimentos < 10 && j.dinero > 60) return comoBot(id, 'abastecer', { p_recurso: 'alimentos', p_cantidad: 10 });
-    if (t.bienes < 5 && j.dinero > 150) return comoBot(id, 'abastecer', { p_recurso: 'bienes', p_cantidad: 5 });
-    const p = await uno(`select p.id, p.precio from public.productos p where not p.basico
-      and not exists (select 1 from public.ofertas o where o.tienda = $1 and o.producto = p.id) order by random() limit 1`, [t.id]);
-    if (p) return comoBot(id, 'ofertar', { p_producto: p.id, p_precio: Math.round(p.precio * (0.9 + Math.random() * 0.4)) });
-    return comoBot(id, 'trabajar');
+    if (t.alimentos < 10 && j.dinero > 60 && await intenta(id, 'abastecer', { p_recurso: 'alimentos', p_cantidad: 10 })) return true;
+    if (t.bienes < 5 && j.dinero > 150 && await intenta(id, 'abastecer', { p_recurso: 'bienes', p_cantidad: 5 })) return true;
+    const sobra = await uno(`select i.articulo, i.cantidad, x.precio from public.inventario i join public.articulos x on x.id = i.articulo
+      where i.jugador = $1 and i.cantidad > case when i.articulo in ('coche', 'bici', 'patinete', 'ordenador') then 1 else 0 end
+        and x.tipo = 'producto' order by random() limit 1`, [id]);
+    if (sobra && await intenta(id, 'poner_venta', { p_articulo: sobra.articulo, p_cantidad: 1, p_precio: Math.round(sobra.precio * (0.9 + Math.random() * 0.25)) })) return true;
+    // Catálogo: productos que la tienda municipal no vende, con un margen razonable
+    const nOfertas = (await uno(`select count(*)::int as n from public.ofertas where tienda = $1`, [t.id])).n;
+    const p = nOfertas < 5 ? await uno(`select p.id, p.precio from public.productos p where not p.basico
+      and not exists (select 1 from public.ofertas o where o.tienda = $1 and o.producto = p.id) order by random() limit 1`, [t.id])
+      : await uno(`select p.id, p.precio from public.ofertas o join public.productos p on p.id = o.producto where o.tienda = $1 order by random() limit 1`, [t.id]);
+    if (p && Math.random() < (nOfertas < 5 ? 1 : 0.3)) return intenta(id, 'ofertar', { p_producto: p.id, p_precio: Math.max(1, Math.round(p.precio * (0.95 + Math.random() * 0.35))) });
+    return false;
   }
 
+  // Industria: extrae, transforma, monta y vende según lo que haya en su barrio
+  async function industria(id, j) {
+    const planta = await hayEn(j.barrio, 'planta'), montaje = await hayEn(j.barrio, 'montaje'), mina = await hayEn(j.barrio, 'mina');
+    const tengo = await todos(`select i.articulo, i.cantidad, x.tipo, x.precio from public.inventario i
+      join public.articulos x on x.id = i.articulo where i.jugador = $1 and i.cantidad > 0`, [id]);
+    const guardo = (a) => (['coche', 'bici', 'patinete', 'ordenador'].includes(a) ? 1 : 0);
+    const vendible = tengo.filter((x) => (x.tipo === 'producto' && x.cantidad > guardo(x.articulo))
+      || (x.tipo === 'mineral' && !planta) || (x.tipo === 'pieza' && !montaje));
+    if (vendible.length && Math.random() < 0.4) {
+      const x = elige(vendible);
+      const n = x.cantidad - (x.tipo === 'producto' ? guardo(x.articulo) : 0);
+      const tienda = await uno(`select id from public.tiendas where dueno = $1`, [id]);
+      if (tienda && Math.random() < 0.6) return intenta(id, 'poner_venta', { p_articulo: x.articulo, p_cantidad: n, p_precio: Math.round(x.precio * (0.85 + Math.random() * 0.3)) });
+      return intenta(id, 'vender_central', { p_articulo: x.articulo, p_cantidad: Math.min(100, n) });
+    }
+    if (j.energia < 25) return false;
+    if (montaje) {
+      for (const a of baraja(['bici', 'patinete', 'movil', 'ordenador', 'coche'])) {
+        if (await intenta(id, 'fabricar', { p_articulo: a })) {
+          if (['coche', 'bici', 'patinete'].includes(a) && !tengo.some((x) => x.articulo === a)) await ponte(id, { vehiculo: a });
+          return true;
+        }
+      }
+    }
+    if (planta) {
+      for (const a of baraja(['acero', 'cable', 'chip'])) if (await intenta(id, 'fabricar', { p_articulo: a })) return true;
+    }
+    if (mina) {
+      const propio = ['hierro', 'cobre', 'silicio'][((j.barrio % 3) + 3) % 3];
+      return intenta(id, 'extraer', { p_mineral: Math.random() < 0.7 ? propio : elige(['hierro', 'cobre', 'silicio']) });
+    }
+    return false;
+  }
+
+  // Bajos fondos: el pillo se la juega, y cuando se ve muy fichado intenta limpiarse
+  async function golpe(id, j) {
+    if (j.nivel < 4) return false;
+    if (j.fama >= 45 && Math.random() < 0.5) {
+      if (j.dinero > 200 && await intenta(id, 'abogado')) return true;
+      return intenta(id, 'encargo', { p_tipo: 'comunidad' });
+    }
+    const posibles = [['carterista', 4, 0, 15], ['trapicheo', 4, 5, 20], ['robo', 5, 15, 25], ['coches', 6, 30, 30], ['atraco', 8, 50, 40]]
+      .filter(([, nivel, fama, energia]) => j.nivel >= nivel && j.fama >= fama && j.energia >= energia);
+    if (!posibles.length) return false;
+    const [tipo] = posibles[Math.max(0, posibles.length - 1 - azar(2))];
+    const r = await comoBot(id, 'delinquir', { p_tipo: tipo });
+    if (r === null) return false;
+    if (r < 0) await di(id, elige(['Me han pillado… nos vemos en un rato.', 'Esto es un malentendido, agente.', 'Avisad a mi abogado.']));
+    return true;
+  }
+
+  // El alcalde atiende lo que le falta al barrio: abastece el almacén, ajusta
+  // los impuestos a cómo van las arcas y construye lo más necesario
+  async function gobernar(id, j) {
+    if (j.materiales < 12 && j.fondos > 200) return intenta(id, 'comerciar', { p_recurso: 'materiales', p_cantidad: 10 });
+    if (j.alimentos < 15 && j.fondos > 120) return intenta(id, 'comerciar', { p_recurso: 'alimentos', p_cantidad: 12 });
+    if (j.bienes < 8 && j.fondos > 300) return intenta(id, 'comerciar', { p_recurso: 'bienes', p_cantidad: 6 });
+    for (const r of ['alimentos', 'materiales', 'bienes']) {
+      if (j[r] > 110) return intenta(id, 'comerciar', { p_recurso: r, p_cantidad: -20 });
+    }
+    if (Math.random() < 0.12) {
+      if (j.fondos < 200 && j.impuesto < 18) return intenta(id, 'fijar_impuesto', { p_valor: j.impuesto + 2 });
+      if (j.fondos > 2500 && j.impuesto > 6) return intenta(id, 'fijar_impuesto', { p_valor: j.impuesto - 2 });
+    }
+    const hay = {};
+    for (const e of await todos(`select tipo, count(*)::int as n from public.edificios where barrio = $1 group by tipo`, [j.barrio])) hay[e.tipo] = e.n;
+    const pisos = await uno(`select coalesce(sum(e.capacidad), 0)::int - (select count(*) from public.jugadores x where x.barrio = $1 and x.casa is not null)::int as libres
+      from public.edificios e where e.barrio = $1 and e.tipo = 'vivienda'`, [j.barrio]);
+    const deseos = [];
+    if (pisos.libres < 2) deseos.push('vivienda');
+    deseos.push(...['bar', 'biblioteca', 'mina', 'gimnasio', 'cine', 'planta', 'escuela', 'montaje', 'clinica', 'oficina'].filter((t) => !hay[t]));
+    if (!deseos.length) deseos.push(elige(['granja', 'fabrica', 'taller']));
+    for (const tipo of deseos) {
+      const t = TIPOS[tipo];
+      const enZona = Object.entries(hay).reduce((s, [k, n]) => s + (TIPOS[k] && TIPOS[k].zona === t.zona ? n : 0), 0);
+      if (enZona >= ZONAS[t.zona].solares) continue;
+      if (j.fondos < t.coste + 200) return false;                // ahorra para la siguiente obra
+      if (j.materiales < t.mat) return intenta(id, 'comerciar', { p_recurso: 'materiales', p_cantidad: Math.min(50, t.mat - j.materiales + 2) });
+      if (!(await intenta(id, 'construir', { p_tipo: tipo }))) return false;
+      await di(id, elige([`Vecinos: el barrio estrena ${t.nombre.toLowerCase()}. ¡A disfrutarlo!`, `Inaugurado: ${t.nombre.toLowerCase()} nuevo en el barrio.`]));
+      return true;
+    }
+    return false;
+  }
+
+  // Un rato en la vida de un vecino: primero lo urgente y luego lo que le apetece
+  // según su carácter y la hora
+  async function vivir(id, op = {}) {
+    await intenta(id, 'actualizar');
+    const j = await leer(id);
+    if (!j) return;
+    const c = j.caracter;
+    const f = op.sinHorario ? elige(['manana', 'mediodia', 'tarde', 'velada']) : fase(j.desfase);
+
+    if (j.preso) {
+      if (j.dinero > 150 && Math.random() < 0.4 && await intenta(id, 'fianza') && !op.callado) await di(id, 'He pagado la fianza. Ya estoy fuera, no preguntéis.');
+      return;
+    }
+    // De noche casi todos duermen; los trasnochadores, algo menos
+    if (f === 'noche' && Math.random() > (c === 'fiestero' || c === 'pillo' ? 0.35 : 0.08)) return;
+
+    if (j.dinero < 25 && j.banco > 0 && await intenta(id, 'retirar', { p_cantidad: Math.min(j.banco, 120) })) return;
+    if (!j.casa && j.dinero >= 20) {
+      const casa = await uno(`select e.id from public.edificios e where e.barrio = $1 and e.tipo = 'vivienda'
+        and (select count(*) from public.jugadores x where x.casa = e.id) < e.capacidad order by random() limit 1`, [j.barrio]);
+      if (casa && await intenta(id, 'alquilar', { p_edificio: casa.id })) return;
+      if (!casa && !j.alcalde && j.dinero >= 90 && Math.random() < 0.15 && await mudanza(id, j)) return;
+    }
+    if (!j.trabajo && await buscaTrabajo(id, j)) return;
+    if (j.energia < 30) {
+      if (await come(id, j)) return;
+      if (j.energia < 25) {                                       // sin fuerzas y sin dinero: toca descansar
+        if (!op.callado && Math.random() < 0.15) await charlar(id, j, fase(j.desfase));
+        return;
+      }
+    }
+    if (j.felicidad < 45 && await seDivierte(id, j)) return;
+
+    const peso = {
+      trabajar: 5 * { manana: 1.4, mediodia: 0.7, tarde: 1.2, velada: 0.4, noche: 0.3 }[f],
+      encargo: 0.8,
+      charlar: op.callado ? 0 : { manana: 0.5, mediodia: 0.8, tarde: 0.6, velada: 1.4, noche: 0.6 }[f],
+      ocio: j.felicidad < 85 ? { manana: 0.2, mediodia: 0.5, tarde: 0.7, velada: 2, noche: 1.5 }[f] : 0,
+      compras: 0.8, estudiar: 0.5, gimnasio: j.forma < 20 ? 0.25 : 0, tienda: 0.5, industria: 0.5, golpe: 0,
+      rasca: 0.12, banco: 0.3, caprichos: 0.25, mejorar: 0.2, gobernar: j.alcalde ? 1.6 : 0,
+    };
+    if (c === 'currante') peso.trabajar *= 1.5;
+    if (c === 'comerciante') { peso.tienda *= 5; peso.compras *= 1.3; }
+    if (c === 'estudioso') peso.estudiar *= 5;
+    if (c === 'fiestero') { peso.ocio *= 2.5; peso.charlar *= 2; peso.trabajar *= 0.7; }
+    if (c === 'industrial') peso.industria *= 6;
+    if (c === 'pillo') { peso.golpe = j.nivel >= 4 ? 1.5 : 0; peso.rasca *= 4; peso.estudiar *= 2; }
+    if (await uno(`select 1 as x from public.tiendas where dueno = $1`, [id])) peso.tienda *= 3;
+    if (c === 'ahorrador') { peso.banco *= 4; peso.caprichos *= 0.3; peso.ocio *= 0.6; }
+
+    let tirada = Math.random() * Object.values(peso).reduce((s, x) => s + x, 0);
+    const plan = Object.keys(peso).find((k) => (tirada -= peso[k]) < 0) || 'trabajar';
+    const hecho = await ({
+      trabajar: () => intenta(id, 'trabajar'),
+      encargo: () => intenta(id, 'encargo', { p_tipo: elige(j.nivel >= 3 ? ['perros', 'reparto', 'pesca', 'chatarra', 'clases', 'programar'] : ['perros', 'reparto', 'pesca', 'chatarra']) }),
+      charlar: () => charlar(id, j, fase(j.desfase)),
+      ocio: () => seDivierte(id, j),
+      compras: () => deCompras(id, j),
+      estudiar: () => estudia(id, j),
+      gimnasio: async () => { const g = await lugar(j.barrio, 'gimnasio'); return !!g && intenta(id, 'ocio', { p_edificio: g.id }); },
+      tienda: async () => { let algo = false; for (let i = 0; i < 3 && await comerciante(id, await leer(id)); i++) algo = true; return algo; },
+      industria: () => industria(id, j),
+      golpe: () => golpe(id, j),
+      rasca: () => intenta(id, 'rasca'),
+      banco: () => banco(id, j),
+      caprichos: () => caprichos(id, j),
+      mejorar: () => buscaTrabajo(id, j, true),
+      gobernar: () => gobernar(id, j),
+    }[plan])();
+    if (!hecho && plan !== 'trabajar' && plan !== 'charlar') await intenta(id, 'trabajar');
+  }
+
+  // Hace vivir un rato a varios vecinos al azar
+  async function ronda(n, op) {
+    const bots = await enCola(() => todos(`select id from public.jugadores where id <> $1 order by random() limit $2`, [YO, n]));
+    for (const b of bots) await enCola(() => vivir(b.id, op));
+  }
+
+  // La ciudad sigue su vida mientras no estás: al volver se simula lo ocurrido
+  // (hasta un tope, y casi sin llenar el chat)
+  let visto = 0;
+  async function ponerseAlDia(ms) {
+    const rondas = Math.min(40, Math.floor(ms / 60000 / 2));
+    for (let i = 0; i < rondas; i++) {
+      await ronda(3, { sinHorario: true, callado: Math.random() < 0.85 });
+      if (i % 10 === 9) alCambiar();
+    }
+    if (rondas) alCambiar();
+  }
+
+  let enRonda = false;
   function latido() {
-    if (document.hidden) return;
+    if (document.hidden || enRonda) return;
+    const fuera = visto ? Date.now() - visto : 0;
+    visto = Date.now();
+    enCola(() => guarda('visto', visto)).catch(() => {});
     poblar();
-    enCola(async () => {
-      const bots = (await db.query(`select id from public.jugadores where id <> $1 order by random() limit 3`, [YO])).rows;
-      for (const b of bots) await vivir(b.id);
-    }).then(() => alCambiar(), () => {});
+    enRonda = true;
+    const fin = () => { enRonda = false; visto = Date.now(); alCambiar(); };
+    (fuera > 3 * 60 * 1000 ? ponerseAlDia(fuera) : ronda(3)).then(fin, fin);
+  }
+
+  // Para las pruebas: hace pasar n rondas seguidas y devuelve los errores inesperados
+  async function simular(n, op) {
+    for (let i = 0; i < n; i++) await ronda(3, op);
+    alCambiar();
+    return raros.slice();
   }
 
   // ---------- Cliente con la misma forma que el de Supabase ----------
@@ -223,6 +623,8 @@ const Solo = (() => {
   async function crear(avisarCambio) {
     alCambiar = avisarCambio || alCambiar;
     await preparar();
+    visto = Number(await estado('visto')) || 0;
+    setTimeout(latido, 1500);
     setInterval(latido, 12000);
     const sesion = { data: { session: { user: { id: YO } }, user: { id: YO } }, error: null };
     return {
@@ -235,6 +637,10 @@ const Solo = (() => {
       }).then(async (r) => {
         // Al crear el personaje llegan los vecinos simulados
         if (nombre === 'registrar' && !r.error) poblar();
+        // Si escribes en el chat, algún vecino te contesta al poco
+        if (nombre === 'decir' && !r.error) {
+          setTimeout(() => enCola(contestarte).then(() => alCambiar(), () => {}), 2500 + azar(3500));
+        }
         return r;
       }),
       auth: {
@@ -257,5 +663,5 @@ const Solo = (() => {
     location.reload();
   }
 
-  return { activo, cambiar, crear, borrar };
+  return { activo, cambiar, crear, borrar, simular };
 })();
