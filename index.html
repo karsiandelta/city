@@ -2,15 +2,23 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b3f94">
   <title>Ciudad de Barrios</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
-    <h1>Ciudad de Barrios</h1>
-    <div id="estado-jugador"></div>
+    <div class="top-fila">
+      <h1 class="placa-marca">Ciudad de Barrios</h1>
+      <div id="estado-jugador"></div>
+    </div>
+    <div id="medidores"></div>
   </header>
+  <nav id="nav" aria-label="Secciones"></nav>
   <main id="app"><p class="nota">Cargando la ciudad…</p></main>
   <div id="aviso" role="status" aria-live="polite"></div>
   <script src="vendor/supabase.js"></script>
