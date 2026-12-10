@@ -1,0 +1,122 @@
+:root {
+  --fondo: #f3efe6;
+  --panel: #fffdf8;
+  --tinta: #26303a;
+  --suave: #66717d;
+  --borde: #d9d2c3;
+  --acento: #1f6f8b;
+  --acento-tinta: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #171c22;
+    --panel: #212830;
+    --tinta: #e8e4da;
+    --suave: #9aa5b1;
+    --borde: #36404b;
+    --acento: #4fa9c7;
+    --acento-tinta: #10171d;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--tinta);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1, h2, h3 { margin: 0; line-height: 1.2; }
+h1 { font-size: 1.25rem; }
+
+.top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; flex-wrap: wrap; gap: 8px 16px;
+  align-items: center; justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--borde);
+}
+#estado-jugador { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip {
+  padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--borde); font-size: .9rem; white-space: nowrap;
+}
+
+main { max-width: 1000px; margin: 0 auto; padding: 16px 16px 80px; }
+
+button {
+  font: inherit; cursor: pointer;
+  padding: 8px 14px; border-radius: 8px;
+  border: 1px solid var(--acento);
+  background: var(--acento); color: var(--acento-tinta);
+}
+button:hover { filter: brightness(1.1); }
+button.plano { background: transparent; color: var(--acento); }
+
+input, select {
+  font: inherit; width: 100%; margin-top: 4px;
+  padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--fondo); color: var(--tinta);
+}
+label { display: block; font-size: .9rem; color: var(--suave); }
+
+.tarjeta {
+  background: var(--panel);
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.tarjeta p { margin: 0; }
+.nota { color: var(--suave); font-size: .9rem; }
+.titulo-seccion { margin: 28px 0 12px; font-size: 1.1rem; }
+
+.intro { margin: 8px 0 16px; }
+.intro p { margin: 0 0 4px; }
+.acceso { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+/* Mapa de la ciudad */
+.mapa { display: grid; gap: 6px; grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 720px) { .mapa { grid-template-columns: repeat(2, 1fr); } }
+.parcela {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  min-height: 110px; text-align: left;
+  background: var(--color); border: 3px solid transparent; color: #fff;
+  border-radius: 10px; font-size: .85rem;
+  text-shadow: 0 1px 2px rgb(0 0 0 / .45);
+}
+.parcela strong { font-size: 1rem; }
+.parcela.mio { border-color: var(--tinta); }
+.parcela em { margin-top: auto; font-style: normal; font-weight: 700; }
+
+/* Barrio */
+.migas { margin-bottom: 12px; }
+.cabecera-barrio {
+  background: var(--color); color: #fff;
+  border-radius: 12px; padding: 20px;
+  text-shadow: 0 1px 2px rgb(0 0 0 / .45);
+}
+.cabecera-barrio h2 { font-size: 1.6rem; margin-bottom: 8px; }
+.datos { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.alcaldia { margin-top: 16px; }
+.fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.fila label { max-width: 200px; }
+.rejilla { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.edificio button { align-self: flex-start; }
+.productos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.productos li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.productos small { color: var(--suave); }
+.registro { list-style: none; margin: 0; padding: 0; font-size: .9rem; }
+.registro li { padding: 6px 0; border-bottom: 1px solid var(--borde); }
+.registro time { color: var(--suave); margin-right: 8px; }
+
+#aviso {
+  position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px);
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px; border-radius: 10px;
+  background: var(--tinta); color: var(--fondo);
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+}
+#aviso.visible { opacity: 1; transform: translate(-50%, 0); }
