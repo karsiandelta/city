@@ -1,0 +1,239 @@
+'use strict';
+
+// Preguntas frecuentes. Las cifras salen de las mismas tablas que usa el
+// juego (game.js, vida.js y los datos cargados) para que no se queden viejas.
+
+function htmlAyuda() {
+  const tabla = (cab, filas) => `<div class="tabla-marco"><table><thead><tr>${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead>
+    <tbody>${filas.map((f) => `<tr>${f.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const lista = (xs) => `<ul>${xs.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+  const d = (n) => dinero(n);
+  const PUESTOS = {
+    tienda: ['Dependiente', 30, 3], bar: ['Camarero', 32, 3], cine: ['Taquillero', 36, 2], gimnasio: ['Monitor', 44, 2],
+    granja: ['Agricultor', 35, 5], fabrica: ['Operario', 40, 5], taller: ['Artesano', 45, 5], oficina: ['Administrativo', 70, 5],
+    mina: ['Minero', 48, 4], planta: ['Técnico', 54, 4], montaje: ['Montador', 60, 4], parque: ['Jardinero', 28, 2],
+    escuela: ['Profesor', 62, 2], biblioteca: ['Bibliotecario', 46, 2], clinica: ['Médico', 88, 2],
+  };
+
+  const tablaEdificios = tabla(['Edificio', 'Zona', 'Cuesta', 'Para qué sirve'], Object.entries(TIPOS).map(([k, t]) => [
+    `${Pixel.edificio(k, 'mini-sprite')} ${t.nombre}`, ZONAS[t.zona].nombre.replace('Zona ', ''), `${d(t.coste)} + ${t.mat} 🧱`,
+    k === 'vivienda' ? '6 pisos de alquiler' : k === 'tienda' ? 'Tienda municipal: comida y básicos'
+      : t.produce ? `Trabajo que produce ${RECURSOS[t.produce].nombre.toLowerCase()}`
+      : t.industria ? t.industria : k === 'oficina' ? 'Solo trabajo, pero bien pagado'
+      : `${t.actividad.boton}: ${t.actividad.efecto}`]));
+
+  const tablaPuestos = tabla(['Puesto', 'Dónde', 'Sueldo base', 'Plazas', 'Nivel'], Object.entries(PUESTOS)
+    .sort((a, b) => a[1][1] - b[1][1]).map(([k, [p, s, n]]) => [p, TIPOS[k].nombre, d(s), n, TIPOS[k].nivel || 1]));
+
+  const tablaEncargos = tabla(['Encargo', 'Energía', 'Paga', 'Nivel', 'Extra'], Object.values(ENCARGOS).map((e) =>
+    [`${e.icono} ${e.nombre}`, `−${e.energia} ⚡`, e.paga ? d(e.paga) : '—', e.nivel || 1, e.extra || '']));
+
+  const efecto = (p) => [p.energia ? `+${p.energia} ⚡` : '', p.felicidad ? `+${p.felicidad} 😊` : '', p.xp ? `+${p.xp} ⭐` : ''].filter(Boolean).join(' ');
+  const tablaProductos = ciudad.productos.length ? tabla(['Producto', 'Efecto', 'Precio orientativo', 'Gasta', 'Se vende en'],
+    [...ciudad.productos].sort((a, b) => a.id - b.id).map((p) => [
+      `${ICONO_PRODUCTO[p.id] || ''} ${esc(p.nombre)}${p.casa ? ' 🏠' : ''}`, efecto(p), d(p.precio),
+      `${p.cantidad} ${RECURSOS[p.recurso] ? RECURSOS[p.recurso].icono : ''}`, p.basico ? 'Tienda municipal y tiendas de vecinos' : 'Solo tiendas de vecinos'])) : '';
+
+  const nombreArt = (id) => { const a = articuloPorId(id); return `${ICONO_ARTICULO[id] || ''} ${a ? esc(a.nombre) : id}`; };
+  const tablaArticulos = ciudad.articulos.length ? tabla(['Artículo', 'Se hace en', 'Energía', 'Necesita', 'El mayorista te paga', 'El mayorista lo vende'],
+    [...ciudad.articulos].sort((a, b) => a.orden - b.orden).map((a) => [
+      nombreArt(a.id), TIPOS[a.edificio] ? TIPOS[a.edificio].nombre : a.edificio, `−${a.energia} ⚡`,
+      a.receta ? Object.entries(a.receta).map(([id, n]) => `${n} ${nombreArt(id)}`).join(' + ') : 'Nada: se extrae',
+      d(Math.round(a.precio * 0.6)), a.tipo === 'producto' ? d(Math.round(a.precio * 1.5)) : '—'])) : '';
+
+  const yacimientos = YACIMIENTOS.map((m) => `<strong>${nombreArt(m)}</strong>: ${ciudad.barrios.filter((b) => b.id >= 0 && yacimientoDe(b) === m).map((b) => esc(b.nombre)).join(', ')}`);
+  const especialidades = Object.entries(RECURSOS).map(([k, r]) => `<strong>${r.icono} ${r.nombre}</strong>: ${ciudad.barrios.filter((b) => b.especialidad === k).map((b) => esc(b.nombre)).join(', ')}`);
+
+  const tablaGolpes = tabla(['Golpe', 'Nivel', 'Fama mínima', 'Energía', 'Éxito', 'Botín', 'Si te pillan'], Object.values(GOLPES).map((g) =>
+    [`${g.icono} ${g.nombre}`, g.nivel, g.fama, `−${g.energia} ⚡`, `${g.exito} %`, `${g.botin} ¤`, `${g.carcel} min y hasta ${d(g.multa)}`]));
+
+  const tablaPrendas = ciudad.prendas.length ? tabla(['Artículo', 'Tipo', 'Precio'], [...ciudad.prendas].sort((a, b) => a.precio - b.precio).map((p) =>
+    [esc(p.nombre), { gorro: 'Cabeza', torso: 'Ropa', gafas: 'Gafas', casa: 'Para la casa' }[p.ranura] || p.ranura, d(p.precio)])) : '';
+
+  const tablaEventos = tabla(['Evento', 'Efecto en ese barrio durante el día'], Object.values(EVENTOS).map((e) => [`${e.icono} ${e.nombre}`, e.efecto]));
+
+  const temas = [
+    ['🚀', 'Primeros pasos', [
+      ['¿Qué es Ciudad de Barrios?', `<p>Un juego de vida y gestión. La ciudad tiene 12 barrios. Tú eres un vecino: alquilas un piso, trabajas, comes, te diviertes, ahorras, abres una tienda, fabricas cosas… y, si eres alcalde, además diriges tu barrio. Todo lo que haces mueve la economía: tu alquiler, tus compras y tus impuestos van a las arcas del barrio, y con ellas el alcalde construye más cosas.</p>`],
+      ['¿Cuál es el objetivo?', `<p>No hay un final. Puedes proponerte lo que quieras: ser el más rico, tener la mejor tienda, montar una industria, que tu barrio sea el más próspero o ser el delincuente más buscado. La pestaña <strong>Ranking</strong> compara todo eso.</p>`],
+      ['¿Cómo empiezo?', `<ol><li>Crea una cuenta con email y contraseña (o pulsa «Jugar en solitario»).</li><li>Elige un nombre de 3 a 16 letras. Es único y no se puede cambiar después.</li><li>Empiezas con <strong>${d(100)}</strong>, 60 de energía, 60 de felicidad y nivel 1.</li></ol>
+        <p>Lo primero que conviene hacer: <strong>alquilar un piso</strong> (${d(20)}), <strong>pedir un puesto de trabajo</strong> y <strong>trabajar turnos</strong>. Cuando te quedes sin energía, come algo en el Mercado o espera a que se recupere sola.</p>`],
+      ['¿Qué barrio me toca?', `<p>Mientras queden barrios sin alcalde, se te adjudica el siguiente libre y <strong>tú eres su alcalde</strong>. Cuando los 12 tienen alcalde, los nuevos jugadores eligen a cuál unirse como vecinos.</p>`],
+      ['¿Es gratis? ¿Hay compras con dinero real?', `<p>Es gratis y no hay compras de ningún tipo. La moneda del juego (¤) solo se gana jugando.</p>`],
+      ['¿Qué significa cada pestaña?', lista([
+        '<strong>Ciudad</strong>: el mapa con los 12 barrios. Toca uno para visitarlo.',
+        '<strong>Barrio</strong>: tu barrio: sus edificios (Lugares), las tiendas de vecinos y la gente con su chat.',
+        '<strong>Mi vida</strong>: tu resumen, encargos, avatar y casa, industria, bajos fondos y banco.',
+        '<strong>Tiendas</strong>: todas las tiendas de jugadores de la ciudad y la gestión de la tuya.',
+        '<strong>Mercado</strong>: el mercado central de recursos y el mayorista.',
+        '<strong>Ranking</strong>: clasificaciones de barrios, jugadores, tiendas y los más buscados.'])],
+    ]],
+    ['📊', 'Energía, felicidad, nivel y dinero', [
+      ['¿Qué es la energía ⚡ y cómo se recupera?', `<p>Casi todo cuesta energía: trabajar un turno gasta ${CFG.energiaPorTurno}. Se recupera sola: <strong>1 punto cada 30 segundos</strong>, también cuando no estás jugando. Además puedes comer (pan, café, menú, pizza…) o pedir una revisión en la Clínica, que la deja al máximo.</p>`],
+      ['¿Cuál es mi energía máxima?', lista([
+        `Sin casa: <strong>${CFG.energiaSinCasa}</strong>. Con casa: <strong>${CFG.energiaConCasa}</strong>.`,
+        `Cada sesión de gimnasio suma +1, hasta +${CFG.formaMax}.`,
+        'Cada reforma de tu casa suma +5 (hay 3 reformas), solo mientras tengas casa.',
+        'El máximo absoluto es 135.'])],
+      ['¿Para qué sirve la felicidad 😊?', `<p>Va de 0 a 100 y <strong>baja 1 punto cada 15 minutos</strong> (y 3 por cada turno de trabajo). Afecta a tu sueldo: con 70 o más cobras un <strong>20 % más</strong>; con menos de 30, un <strong>20 % menos</strong>. Se sube con ocio (parque, bar, cine), comprando ropa, muebles, helados, juguetes… o paseando perros.</p>`],
+      ['¿Cómo subo de nivel ⭐?', `<p>Cada 100 puntos de experiencia subes un nivel, hasta el <strong>nivel 10</strong>. Dan experiencia: trabajar (+10 por turno), los encargos (+2 a +8), leer en la Biblioteca (+12), estudiar en la Escuela (+40), los libros (+20), extraer mineral (+4), fabricar (+6 las piezas, +15 los productos) y los golpes que salen bien (+5).</p>`],
+      ['¿Qué desbloquea cada nivel?', lista([
+        'Cada nivel: <strong>+10 % de sueldo</strong>.',
+        `Nivel ${CFG.nivelTienda}: abrir tu propia tienda; puestos de monitor, técnico y bibliotecario.`,
+        'Nivel 3: administrativo y montador; encargos de clases particulares y programar.',
+        `Nivel 4: profesor; los bajos fondos.`,
+        'Nivel 5: médico; robar en comercios. Nivel 6: robar coches. Nivel 8: atracar el banco.'])],
+      ['¿Qué pasa mientras no juego?', `<p>El tiempo sigue: tu energía se recupera, tu felicidad baja, se cobra el alquiler cada día, tu banco da intereses y, si estabas en la cárcel, la condena va corriendo. Tu dinero y tus cosas no los toca nadie.</p>`],
+    ]],
+    ['🏠', 'Vivienda', [
+      ['¿Para qué quiero una casa?', `<p>Con casa tu energía máxima pasa de ${CFG.energiaSinCasa} a ${CFG.energiaConCasa}, puedes comprar muebles y videoconsola (marcados con 🏠) y puedes reformarla y decorarla.</p>`],
+      ['¿Cuánto cuesta?', `<p>El alquiler son <strong>${d(20)} al día</strong>. Pagas el primer día al entrar y después se cobra solo cada 24 horas, estés conectado o no. Ese dinero va a los fondos de tu barrio.</p>`],
+      ['¿Qué pasa si no puedo pagar el alquiler?', `<p>Te desahucian: pierdes el piso (sale en las noticias del barrio) y tu energía máxima vuelve a ${CFG.energiaSinCasa}. Puedes volver a alquilar cuando tengas dinero. Las reformas que hubieras hecho se conservan para tu próxima casa.</p>`],
+      ['¿Cuánta gente cabe en un bloque?', `<p>6 vecinos por bloque. Si está lleno, el alcalde tiene que construir otro (caben hasta 4 edificios en la zona residencial).</p>`],
+      ['¿Cómo reformo y decoro mi casa?', `<p>En <strong>Mi vida → Avatar y casa</strong>. Hay tres reformas (${REFORMAS.map(d).join(', ')}): cada una hace la casa más grande y da +5 de energía máxima. También puedes cambiar los colores de pared, tejado y puerta gratis y comprar extras (chimenea, valla, jardín, garaje, piscina).</p>`],
+      ['¿Puedo cambiarme de barrio?', `<p>Sí: visita otro barrio desde el mapa y pulsa mudarte. Cuesta <strong>${d(CFG.mudanza)}</strong> y pierdes tu piso y tu trabajo (tendrás que buscarlos en el barrio nuevo). El alcalde no puede abandonar su barrio. Tu tienda, si tienes, se queda en el barrio donde la abriste.</p>`],
+    ]],
+    ['💼', 'Trabajo y encargos', [
+      ['¿Cómo consigo trabajo?', `<p>En <strong>Barrio → Lugares</strong>, casi todos los edificios ofrecen un puesto: pulsa «Pedir el puesto». Solo puedes trabajar en edificios de tu barrio, tener un puesto a la vez, y cada edificio tiene plazas limitadas. Algunos piden nivel.</p>${tablaPuestos}`],
+      ['¿Cuánto cobro por turno?', `<p>Cada turno gasta ${CFG.energiaPorTurno} de energía y da +10 de experiencia. El sueldo base se multiplica por:</p>${lista([
+        '<strong>Nivel</strong>: +10 % por cada nivel por encima del 1.',
+        '<strong>Antigüedad</strong>: +1 % por cada turno hecho en ese puesto, hasta +25 %. Si cambias de trabajo, vuelve a cero.',
+        '<strong>Felicidad</strong>: +20 % con 70 o más; −20 % con menos de 30.',
+        '<strong>Fiesta mayor</strong> en tu barrio: +50 % ese día.'])}<p>De ahí se descuenta el impuesto de tu barrio (lo fija el alcalde, entre 0 y ${CFG.impuestoMax} %), que va a los fondos del barrio.</p>`],
+      ['¿Qué producen la granja, la fábrica y el taller?', `<p>Además de pagarte, cada turno añade recursos al almacén del barrio: la granja +4 🌾, la fábrica +3 🧱 y el taller +2 📦 (el taller gasta 2 🧱 por turno; si no hay, se para). Si es la especialidad del barrio, produce un 50 % más, y el doble si ese día hay racha productiva.</p>`],
+      ['¿Qué son los encargos?', `<p>Trabajillos sueltos en <strong>Mi vida</strong>, sin necesidad de contrato. También pagan impuesto.</p>${tablaEncargos}<p>Repartir paga el doble si tienes coche y un 50 % más con bici o patinete. Programar exige tener un ordenador.</p>`],
+      ['¿Puedo dejar el trabajo?', `<p>Sí, con «Dimitir», sin coste. Pierdes la antigüedad acumulada.</p>`],
+    ]],
+    ['🛒', 'Comer, comprar y divertirse', [
+      ['¿Dónde compro comida?', `<p>En el <strong>Mercado</strong> de tu barrio (la tienda municipal) o en las tiendas de otros jugadores. Lo que compras se consume al momento: no se guarda.</p>${tablaProductos}<p>Los productos con 🏠 necesitan que tengas casa. No te dejan comprar algo que no vas a aprovechar (por ejemplo, comida con la energía al máximo).</p>`],
+      ['¿Por qué un producto sale «escaso» o «agotado»?', `<p>La tienda municipal vende del almacén del barrio. Cuando quedan menos de 30 unidades de ese recurso, el precio sube poco a poco hasta el doble; si no queda suficiente, se agota. Lo arreglan los vecinos trabajando en granjas y talleres o el alcalde comprando en el Mercado central.</p>`],
+      ['¿Qué puedo hacer para divertirme o mejorar?', tabla(['Lugar', 'Qué haces', 'Efecto', 'Cuesta'], Object.entries(TIPOS).filter(([, t]) => t.actividad).map(([, t]) =>
+        [t.nombre, t.actividad.boton, t.actividad.efecto, [t.actividad.precio ? d(t.actividad.precio) : '', t.actividad.energia ? `${t.actividad.energia} ⚡` : ''].filter(Boolean).join(' y ') || 'Gratis'])) + '<p>Solo puedes usar los lugares de tu propio barrio. El bar gasta 1 🌾 del almacén por consumición.</p>'],
+      ['¿Qué es el rasca?', `<p>Un boleto de ${d(CFG.rasca)} en Mi vida. Premios: 1 % de probabilidad de ${d(250)}, 10 % de ${d(40)} y 20 % de ${d(10)} (recuperas lo jugado). A la larga se pierde dinero.</p>`],
+    ]],
+    ['🏪', 'Tu propia tienda', [
+      ['¿Cómo abro una tienda?', `<p>En la pestaña <strong>Tiendas</strong>. Necesitas nivel ${CFG.nivelTienda} y ${d(CFG.licenciaTienda)} para la licencia. Eliges nombre (3 a 24 letras, único) e icono. Solo puedes tener una, y queda en el barrio donde la abras.</p>`],
+      ['¿Cómo funciona?', `<ol><li><strong>Abastecer</strong>: compras alimentos o bienes del almacén de tu barrio al precio del Mercado central (hasta 50 por compra; en la trastienda caben ${CFG.trastiendaMax} de cada).</li><li><strong>Poner precios</strong>: eliges qué productos vendes y a cuánto (de 1 a 9999 ¤). Puedes vender productos que la tienda municipal no tiene: helado, pizza, tarta, libro, juguete, zapatillas y videoconsola.</li><li><strong>Vender</strong>: cuando un jugador compra, se gasta el género de tu trastienda y tú cobras el precio menos el impuesto del barrio.</li></ol>`],
+      ['¿Quién puede comprar en mi tienda?', `<p>Cualquier jugador de la ciudad, viva donde viva. Tú no puedes comprar en tu propia tienda.</p>`],
+      ['¿Cómo sé si gano dinero?', `<p>Al poner precios se muestra lo que te cuesta a ti cada unidad. Pon el precio por encima de ese coste más el impuesto. El ranking muestra las tiendas con más ingresos.</p>`],
+      ['¿Puedo vender lo que fabrico?', `<p>Sí: minerales, piezas, móviles, ordenadores y vehículos se pueden poner a la venta en tu tienda al precio que quieras (hasta 99999 ¤). Si los retiras, vuelven a tu inventario.</p>`],
+      ['¿Qué pasa si cierro la tienda?', `<p>Los artículos que tenías anunciados vuelven a tu inventario, pero <strong>pierdes el género de la trastienda y la licencia no se devuelve</strong>.</p>`],
+    ]],
+    ['⚙️', 'Industria', [
+      ['¿Cómo funciona la cadena de producción?', `<p>Tiene tres pasos, cada uno en un edificio que debe existir <strong>en tu barrio</strong> (los construye el alcalde). No hace falta estar contratado en ellos.</p><ol><li><strong>Mina</strong>: extraes mineral (hierro, cobre, silicio).</li><li><strong>Planta</strong>: conviertes mineral en piezas (acero, cable, chips).</li><li><strong>Montaje</strong>: con piezas montas productos (móvil, ordenador, bici, patinete, coche).</li></ol>${tablaArticulos}<p>Todo se hace desde <strong>Mi vida → Industria</strong> y va a tu inventario personal.</p>`],
+      ['¿Cuánto mineral saco?', `<p>2 unidades por extracción (20 ⚡), o <strong>4 si es el yacimiento de tu barrio</strong>:</p>${lista(yacimientos)}`],
+      ['¿Qué hago con lo que fabrico?', lista([
+        'Venderlo al <strong>mayorista</strong> (pestaña Mercado): paga el 60 % del valor, menos impuestos. Es dinero seguro e inmediato.',
+        'Ponerlo a la venta en <strong>tu tienda</strong> al precio que quieras para otros jugadores.',
+        'Usarlo: los vehículos y el ordenador tienen utilidad (ver abajo).'])],
+      ['¿Y si mi barrio no tiene mina o planta?', `<p>Puedes comprar minerales y piezas a otros jugadores en sus tiendas, pedirle al alcalde que construya, o mudarte. El mayorista también vende productos terminados, pero un 50 % más caros.</p>`],
+      ['¿Para qué sirven los vehículos, el ordenador y el móvil?', lista([
+        '<strong>Bici, patinete y coche</strong>: se pueden lucir con tu avatar y mejoran la paga de repartir paquetes (+50 % bici o patinete, doble con coche).',
+        '<strong>Ordenador</strong>: permite el encargo de programar, el mejor pagado.',
+        '<strong>Móvil</strong>: de momento es solo para vender; da buen dinero.',
+        'Si vendes el vehículo que llevabas puesto, desaparece de tu avatar.'])],
+    ]],
+    ['🕶️', 'Bajos fondos y cárcel', [
+      ['¿Cómo funciona el crimen?', `<p>Desde el nivel ${NIVEL_CRIMEN}, en <strong>Mi vida → Bajos fondos</strong>. Cada golpe tiene una probabilidad de éxito. Los golpes grandes exigen fama criminal, que se gana dando golpes pequeños.</p>${tablaGolpes}<p>Cuanta más fama tienes, más te vigilan: la probabilidad de éxito baja un punto por cada 4 de fama (nunca menos del 15 %).</p>`],
+      ['¿Qué pasa si me pillan?', lista([
+        'Pagas una multa (como mucho, el dinero que lleves en mano: lo del banco está a salvo).',
+        'Vas a la cárcel los minutos indicados y sale en las noticias del barrio.',
+        'Pierdes 10 de felicidad y aun así te sube algo la fama.'])],
+      ['¿Qué no puedo hacer en la cárcel?', `<p>Trabajar, hacer encargos, pedir un puesto, extraer, fabricar ni dar golpes. Sí puedes comer, comprar, usar el banco, chatear y gestionar tu tienda.</p>`],
+      ['¿Cómo salgo antes?', `<p>Pagando la <strong>fianza</strong>: ${d(10)} más ${d(6)} por cada minuto que te quede. O esperando: el aviso desaparece solo al cumplir.</p>`],
+      ['¿Qué es la fama criminal y cómo la bajo?', `<p>Va de 0 a 100 y da tu rango (de «Ciudadano ejemplar» a «Capo»). Con <strong>30 o más no te contratan</strong> en escuela, clínica, oficina ni biblioteca, y apareces en «Los más buscados» del ranking. Se baja con el encargo de <strong>servicio comunitario</strong> (−5) o pagando al <strong>abogado</strong> (${d(80)}, −10).</p>`],
+      ['¿A quién robo?', `<p>A nadie en concreto: no se puede robar a otros jugadores. La única excepción es «robar en un comercio», que saca el botín de los fondos de tu propio barrio.</p>`],
+    ]],
+    ['🧑‍🎨', 'Avatar y ropa', [
+      ['¿Cómo cambio mi personaje?', `<p>En <strong>Mi vida → Avatar y casa</strong> (o tocando tu cara arriba). Cambiar piel, peinado y colores es gratis. Tu avatar se ve en el chat, en la lista de vecinos y en el mapa.</p>`],
+      ['¿Qué se puede comprar?', `${tablaPrendas}<p>Se compra una vez y es tuyo para siempre; puedes ponértelo y quitártelo cuando quieras. La mitad del precio va a los fondos del barrio.</p>`],
+    ]],
+    ['🏦', 'Banco y pagos', [
+      ['¿Para qué sirve el banco?', `<p>En <strong>Mi vida → Banco</strong>. Lo que ingresas da un <strong>2 % de interés al día</strong> (máximo ${d(50)} diarios) y está a salvo de las multas. Ingresar y retirar es gratis e inmediato. Para pagar cualquier cosa necesitas el dinero en mano.</p>`],
+      ['¿Puedo dar dinero a otro jugador?', `<p>Sí, desde el banco: escribes su nombre exacto y la cantidad. No hay comisión. Sirve para préstamos, regalos o tratos entre jugadores (por ejemplo, pagar a alguien para que te fabrique algo).</p>`],
+    ]],
+    ['🏛️', 'Alcaldes y economía del barrio', [
+      ['¿Qué hace un alcalde?', lista([
+        '<strong>Construir</strong> en los solares libres con fondos y materiales del barrio.',
+        `<strong>Fijar el impuesto</strong> (0 a ${CFG.impuestoMax} %) sobre sueldos, encargos y ventas.`,
+        '<strong>Comerciar</strong> recursos del almacén en el Mercado central.',
+        'Además es un vecino más: trabaja, compra y vive como todos.'])],
+      ['¿Con qué empieza cada barrio?', `<p>Con ${d(500)} de fondos, un impuesto del 10 %, un almacén con 40 🌾, 30 🧱 y 25 📦, y cuatro edificios: un bloque de viviendas, un mercado, un parque y la industria de su especialidad.</p>${lista(especialidades)}`],
+      ['¿De dónde salen los fondos del barrio?', lista([
+        'Los alquileres (íntegros) y los impuestos.',
+        'La mitad de lo que se gasta en la tienda municipal, el ocio, la ropa, las reformas y las licencias de tienda.',
+        'Lo que pagan las tiendas al abastecerse, las multas y las fianzas.',
+        'Lo que el alcalde venda en el Mercado central.'])],
+      ['¿Qué se puede construir?', `<p>Cada zona tiene solares limitados: ${Object.values(ZONAS).map((z) => `${z.nombre.replace('Zona ', '')} ${z.solares}`).join(', ')}. Los edificios no se pueden derribar, así que conviene pensarlo.</p>${tablaEdificios}`],
+      ['¿Qué impuesto conviene?', `<p>Alto llena las arcas pero los vecinos cobran menos y pueden mudarse; bajo atrae gente y tiendas. Los vecinos ven el impuesto de cada barrio antes de mudarse.</p>`],
+      ['¿Cómo funciona el Mercado central?', `<p>Solo los alcaldes compran y venden ahí, en nombre del barrio (hasta 50 unidades por operación). El precio de cada recurso <strong>sube cuando hay poco y baja cuando sobra</strong>, y cambia con cada compra o venta de cualquier barrio. Comprar lleva un recargo del 10 % y vender un descuento del 10 %. Los dueños de tiendas se abastecen a ese mismo precio.</p>`],
+      ['¿Puedo dejar de ser alcalde o echar a uno?', `<p>De momento no: el alcalde es quien fundó el barrio y no hay elecciones ni relevo.</p>`],
+    ]],
+    ['🎉', 'Eventos, ranking y vida social', [
+      ['¿Qué son los eventos del día?', `<p>Cada día (cambia a la 1:00 o 2:00 de la madrugada, hora peninsular) un barrio distinto tiene un evento. Se anuncia arriba del mapa.</p>${tablaEventos}`],
+      ['¿Cómo se calcula el ranking?', lista([
+        '<strong>Barrios</strong>: fondos + valor del almacén + 300 por edificio + 150 por tienda + 100 por vecino.',
+        '<strong>Jugadores</strong>: dinero en mano más banco.',
+        '<strong>Tiendas</strong>: ingresos totales.',
+        '<strong>Los más buscados</strong>: fama criminal.'])],
+      ['¿Cómo hablo con otros jugadores?', `<p>En <strong>Barrio → Vecinos y chat</strong> está el chat de tu barrio (mensajes de hasta 200 letras). Ahí también ves quién vive en el barrio y las noticias: quién se muda, a quién contratan, qué se inaugura o a quién detienen.</p>`],
+    ]],
+    ['🎮', 'Modo de un jugador', [
+      ['¿Qué es?', `<p>Una partida privada, con las mismas reglas, que funciona dentro de tu navegador. Se entra con «Jugar en solitario» en la pantalla de inicio. La primera vez descarga unos 17 MB.</p>`],
+      ['¿Quiénes son los demás vecinos?', `<p>Son 18 vecinos simulados que llegan durante el primer minuto: alquilan, trabajan, compran, gobiernan los otros barrios y abren tiendas. Solo actúan mientras tienes el juego abierto.</p>`],
+      ['¿Dónde se guarda la partida?', `<p>Solo en ese dispositivo y ese navegador. Si borras los datos del navegador o juegas en modo incógnito, se pierde. No se mezcla con el multijugador: son dos partidas distintas.</p>`],
+      ['¿Cómo vuelvo al modo en línea o empiezo de cero?', `<p>En <strong>Mi vida</strong>, abajo del todo: «Salir al modo en línea» (la partida se conserva) y «Borrar la partida».</p>`],
+    ]],
+    ['🛟', 'Cuenta y problemas', [
+      ['No me llega el email de confirmación', `<p>Mira en la carpeta de correo no deseado. Hasta que pulses el enlace no podrás entrar.</p>`],
+      ['He olvidado la contraseña', `<p>Todavía no hay recuperación automática: avisa al administrador del juego.</p>`],
+      ['Me sale «La base de datos no está actualizada»', `<p>Es un aviso para el administrador: hay que volver a ejecutar el archivo <code>schema.sql</code> en Supabase. No se pierde nada.</p>`],
+      ['No veo los últimos cambios o algo se queda colgado', `<p>Recarga la página. Si sigue igual, recarga sin caché (en el móvil, cierra la pestaña y vuelve a abrirla).</p>`],
+      ['¿Puedo jugar en el móvil? ¿Se puede instalar?', `<p>Sí, está pensado para móvil. Puedes usar «Añadir a pantalla de inicio» en el menú del navegador para tenerlo como una app.</p>`],
+      ['¿Puedo tener dos personajes?', `<p>Uno por cuenta. El nombre no se puede cambiar ni el personaje borrar desde el juego.</p>`],
+    ]],
+    ['💡', 'Consejos', [
+      ['Trucos para empezar bien', lista([
+        'Alquila piso cuanto antes: 40 puntos más de energía son casi dos turnos extra por recarga.',
+        'Mantén la felicidad por encima de 70: el paseo por el parque es casi gratis y supone un 20 % más de sueldo.',
+        'No cambies de trabajo sin motivo: la antigüedad llega a dar un 25 % más.',
+        'Lee en la biblioteca cuando te sobre un poco de energía: subir de nivel sube todos tus sueldos.',
+        'Guarda en el banco lo que no vayas a gastar: da intereses y las multas no lo tocan.',
+        'El menú del día es la comida que más energía da por moneda.',
+        'Si eres alcalde, construye pronto una biblioteca y un bar: retienen a los vecinos y dan ingresos al barrio.'])],
+    ]],
+  ];
+
+  return `<section id="ayuda">
+    <h2 class="titulo-seccion">❓ Preguntas frecuentes</h2>
+    <p class="nota">Todo lo que se puede hacer en el juego y cómo funciona. Toca una pregunta para ver la respuesta.</p>
+    <input id="buscar-ayuda" type="search" placeholder="Buscar: alquiler, cárcel, tienda…" aria-label="Buscar en las preguntas frecuentes">
+    <nav class="ayuda-indice" aria-label="Temas">${temas.map(([icono, titulo], i) => `<a href="#tema-${i}">${icono} ${titulo}</a>`).join('')}</nav>
+    <p id="ayuda-vacio" class="nota vacio" hidden>Nada coincide con esa búsqueda.</p>
+    ${temas.map(([icono, titulo, preguntas], i) => `<section class="ayuda-tema" id="tema-${i}">
+      <h3>${icono} ${titulo}</h3>
+      ${preguntas.map(([p, r]) => `<details><summary>${p}</summary><div class="respuesta">${r}</div></details>`).join('')}
+    </section>`).join('')}
+  </section>`;
+}
+
+// Buscador: muestra solo las preguntas que contienen el texto
+document.addEventListener('input', (ev) => {
+  if (ev.target.id !== 'buscar-ayuda') return;
+  const limpio = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const q = limpio(ev.target.value.trim());
+  let alguno = false;
+  document.querySelectorAll('.ayuda-tema').forEach((tema) => {
+    let visibles = 0;
+    tema.querySelectorAll('details').forEach((det) => {
+      const ok = !q || limpio(det.textContent).includes(q);
+      det.hidden = !ok;
+      det.open = !!q && ok;
+      if (ok) visibles++;
+    });
+    tema.hidden = !visibles;
+    if (visibles) alguno = true;
+  });
+  document.querySelector('.ayuda-indice').hidden = !!q;
+  document.getElementById('ayuda-vacio').hidden = alguno;
+});

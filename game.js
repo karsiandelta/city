@@ -499,9 +499,11 @@ function htmlMapa() {
 // ---------- Cabecera y navegación ----------
 function htmlCabecera() {
   const j = yo();
-  if (!usuario) return '';
-  if (!j) return `<button data-accion="salir" class="plano mini">${SOLO ? 'Volver' : 'Salir'}</button>`;
+  const ayuda = '<button data-accion="ir" data-pagina="ayuda" class="plano mini boton-ayuda" aria-label="Preguntas frecuentes" title="Preguntas frecuentes">?</button>';
+  if (!usuario) return ayuda;
+  if (!j) return `${ayuda}<button data-accion="salir" class="plano mini">${SOLO ? 'Volver' : 'Salir'}</button>`;
   return `
+    ${ayuda}
     <span class="quien"><b>${esc(j.nombre)}</b><small>Nivel ${nivel(j)}</small></span>
     <button data-accion="ir" data-pagina="vida" class="mini-avatar" aria-label="Mi vida">${Pixel.avatar(j.aspecto, j.nombre)}</button>
     <span class="monedero" title="Dinero en mano">${dinero(j.dinero)}</span>
@@ -566,6 +568,7 @@ function htmlAcceso() {
       </form>
     </div>
     ${htmlOfertaSolo()}
+    <p class="nota"><button data-accion="ir" data-pagina="ayuda" class="plano">❓ ¿Cómo se juega? Preguntas frecuentes</button></p>
     <h2 class="titulo-seccion">La ciudad</h2>
     ${htmlMapa()}`;
 }
@@ -971,7 +974,10 @@ function pintar() {
   const j = yo();
   document.body.classList.toggle('con-nav', !!j);
   let html;
-  if (errorCarga) html = `<p class="nota vacio">No se pudo cargar la ciudad: ${esc(errorCarga)}</p>${SOLO ? '' : htmlOfertaSolo()}`;
+  const volverAyuda = `<button data-accion="ir" data-pagina="${j ? 'barrio' : 'mapa'}" class="plano volver">← Volver al juego</button>`;
+  if (vista.pagina === 'ayuda' && $('#ayuda')) return;   // no cerrar las respuestas abiertas al llegar novedades
+  if (vista.pagina === 'ayuda') html = volverAyuda + htmlAyuda() + volverAyuda;
+  else if (errorCarga) html = `<p class="nota vacio">No se pudo cargar la ciudad: ${esc(errorCarga)}</p>${SOLO ? '' : htmlOfertaSolo()}`;
   else if (!usuario) html = vista.pagina === 'barrio' && barrioPorId(vista.barrio)
     ? `<button data-accion="ir" data-pagina="mapa" class="plano volver">← Volver al mapa</button>${htmlBarrio(barrioPorId(vista.barrio))}`
     : htmlAcceso();

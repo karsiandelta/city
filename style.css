@@ -461,3 +461,22 @@ td:nth-child(n+3), th:nth-child(n+3) { font-variant-numeric: tabular-nums; }
 .calle li > span { display: block; padding: 6px 10px 8px; }
 
 .pie-sesion { margin-top: 28px; text-align: center; }
+
+/* ---------- Preguntas frecuentes ---------- */
+.boton-ayuda { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-weight: 700; font-size: 1.05rem; flex: none; }
+#buscar-ayuda { width: 100%; margin: 10px 0; padding: 11px 14px; font: inherit; color: var(--tinta);
+  background: var(--panel); border: 1.5px solid var(--borde); border-radius: var(--radio); }
+.ayuda-indice { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ayuda-indice a { padding: 6px 11px; border: 1px solid var(--borde); border-radius: 999px; font-size: .88rem;
+  text-decoration: none; color: inherit; background: var(--hundido); }
+.ayuda-tema { margin-top: 22px; scroll-margin-top: 130px; }
+.ayuda-tema h3 { font-size: 1.3rem; margin-bottom: 8px; }
+.ayuda-tema details { border: 1px solid var(--borde); border-radius: 12px; margin-bottom: 6px; background: var(--panel); }
+.ayuda-tema summary { cursor: pointer; padding: 12px 14px; font-weight: 600; list-style-position: outside; margin-left: 18px; }
+.ayuda-tema details[open] summary { border-bottom: 1px solid var(--borde); }
+.respuesta { padding: 12px 14px; line-height: 1.5; }
+.respuesta > * + * { margin-top: 8px; }
+.respuesta ul, .respuesta ol { padding-left: 20px; }
+.respuesta li + li { margin-top: 4px; }
+.respuesta table { font-size: .86rem; }
+.respuesta .mini-sprite { width: 24px; height: 23px; vertical-align: middle; }
