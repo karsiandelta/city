@@ -242,6 +242,12 @@ const Solo = (() => {
       return suya ? elige([`Luego me paso por «${suya.nombre}» a ver qué tienes.`, `En «${suya.nombre}» compré el otro día. Si no subes precios, vuelvo.`])
         : elige(['Si alguien abre una tienda con buenos precios, yo compro.', 'Aquí hace falta de todo: helados, pizzas, libros…']);
     }
+    if (/elecci|vot[oaeá]|candidat|urna|campa[ñn]a/.test(t)) {
+      const c = await todos(`select x.nombre, c.jugador from public.candidatos c join public.jugadores x on x.id = c.jugador where c.barrio = $1`, [j.barrio]);
+      if (!c.length) return elige(['Aún no se ha presentado nadie. ¿Te animas tú?', 'Sin candidatos no hay elecciones que valgan: sigue el alcalde.']);
+      if (c.some((x) => x.jugador === m.jugador)) return j.impuesto >= 16 ? 'Si prometes bajar los impuestos, tienes mi voto.' : elige(['Me lo pienso. ¿Qué vas a construir?', 'Convénceme: ¿qué harías con las arcas del barrio?']);
+      return `Se presenta${c.length > 1 ? 'n' : ''} ${c.map((x) => x.nombre).join(' y ')}. Yo todavía le doy vueltas.`;
+    }
     if (/alcalde|impuesto|constru|obra|solar/.test(t)) {
       const falta = [];
       for (const [tipo, nombre] of [['bar', 'un bar'], ['cine', 'un cine'], ['biblioteca', 'una biblioteca'], ['gimnasio', 'un gimnasio'], ['mina', 'una mina'], ['escuela', 'una escuela']]) {
@@ -454,6 +460,43 @@ const Solo = (() => {
     return true;
   }
 
+  // Política: los vecinos con casa votan según cómo les va con el alcalde
+  // (impuestos y ánimo) y algunos se animan a presentarse
+  const LEMAS = {
+    currante: ['Trabajo para todos', 'Más empleo y mejores sueldos'], comerciante: ['Un barrio abierto al comercio', 'Menos tasas a las tiendas'],
+    estudioso: ['Biblioteca y escuela para todos', 'Un barrio que piensa'], fiestero: ['Más bares y más fiestas', 'Un cine en cada esquina'],
+    industrial: ['Industria fuerte, barrio fuerte', 'Mina, planta y montaje ya'], pillo: ['Vive y deja vivir', 'Menos preguntas, más oportunidades'],
+    ahorrador: ['Cuentas claras y arcas llenas', 'Ni un ¤ malgastado'],
+  };
+  async function politica(id, j) {
+    if (!j.casa) return false;
+    const cands = await todos(`select c.jugador, (c.jugador = b.alcalde) as alcalde from public.candidatos c
+      join public.barrios b on b.id = c.barrio where c.barrio = $1`, [j.barrio]);
+    const soy = cands.some((c) => c.jugador === id);
+    const voto = await uno(`select candidato from public.votos where votante = $1`, [id]);
+    if (!soy && cands.length < 3 && j.dinero >= 150) {
+      const ganas = j.alcalde ? (cands.length ? 0.9 : 0.12)
+        : (j.impuesto >= 16 ? 0.25 : 0.06) * (j.nivel >= 3 ? 1.5 : 1);
+      if (Math.random() < ganas) {
+        const lema = j.alcalde ? elige(['Lo hecho, hecho está: sigamos', 'Experiencia al frente del barrio'])
+          : j.impuesto >= 16 ? `Bajar el ${j.impuesto} % de impuestos` : elige(LEMAS[j.caracter] || LEMAS.currante);
+        if (!(await intenta(id, 'presentarse', { p_lema: lema }))) return false;
+        await intenta(id, 'votar', { p_candidato: id });
+        await di(id, j.alcalde ? 'Me presento a la reelección. Espero contar con vuestro voto.'
+          : elige([`Me presento a la alcaldía: «${lema}». ¿Quién me vota?`, `He presentado candidatura. Mi lema: «${lema}».`]));
+        return true;
+      }
+    }
+    if (!cands.length) return false;
+    if (soy) return !voto && intenta(id, 'votar', { p_candidato: id });
+    if (voto && Math.random() < 0.8) return false;                // casi nadie cambia de opinión
+    const actual = cands.find((c) => c.alcalde);
+    const otros = cands.filter((c) => !c.alcalde);
+    const descontento = 0.35 + (j.impuesto - 10) / 12 + (j.felicidad < 50 ? 0.25 : 0);
+    const elegido = actual && (!otros.length || Math.random() > descontento) ? actual : elige(otros.length ? otros : cands);
+    return intenta(id, 'votar', { p_candidato: elegido.jugador });
+  }
+
   // El alcalde atiende lo que le falta al barrio: abastece el almacén, ajusta
   // los impuestos a cómo van las arcas y construye lo más necesario
   async function gobernar(id, j) {
@@ -528,6 +571,7 @@ const Solo = (() => {
       ocio: j.felicidad < 85 ? { manana: 0.2, mediodia: 0.5, tarde: 0.7, velada: 2, noche: 1.5 }[f] : 0,
       compras: 0.8, estudiar: 0.5, gimnasio: j.forma < 20 ? 0.25 : 0, tienda: 0.5, industria: 0.5, golpe: 0,
       rasca: 0.12, banco: 0.3, caprichos: 0.25, mejorar: 0.2, gobernar: j.alcalde ? 1.6 : 0,
+      politica: j.casa ? 0.3 : 0,
     };
     if (c === 'currante') peso.trabajar *= 1.5;
     if (c === 'comerciante') { peso.tienda *= 5; peso.compras *= 1.3; }
@@ -556,6 +600,7 @@ const Solo = (() => {
       caprichos: () => caprichos(id, j),
       mejorar: () => buscaTrabajo(id, j, true),
       gobernar: () => gobernar(id, j),
+      politica: () => politica(id, j),
     }[plan])();
     if (!hecho && plan !== 'trabajar' && plan !== 'charlar') await intenta(id, 'trabajar');
   }
@@ -592,6 +637,7 @@ const Solo = (() => {
 
   // Para las pruebas: hace pasar n rondas seguidas y devuelve los errores inesperados
   async function simular(n, op) {
+    if (op && op.recuento) await db.exec(`update public.barrios set eleccion_fin = now()`);   // para probar las elecciones
     for (let i = 0; i < n; i++) await ronda(3, op);
     alCambiar();
     return raros.slice();

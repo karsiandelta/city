@@ -86,10 +86,12 @@ let sb = null;
 
 let ciudad = { barrios: [], edificios: [], jugadores: [], productos: [], registro: [], mercado: [], mensajes: [], tiendas: [], ofertas: [],
   articulos: [], inventario: [], anuncios: [], prendas: [] };
+let recuperando = false;                         // ha llegado desde el enlace de «olvidé mi contraseña»
 let usuario = null;                              // cuenta con sesión iniciada (o null)
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+let sinV7 = false;                               // faltan las elecciones (versión 7)
 let sinV4 = false;                               // faltan industria, crimen y avatares (versión 4)
 let dbVieja = false;                             // falta ejecutar la última versión de schema.sql
 
@@ -116,6 +118,7 @@ function mensajeError(e) {
   if (/already registered/i.test(m)) return 'Ese email ya tiene cuenta. Usa "Entrar".';
   if (/Email not confirmed/i.test(m)) return 'Confirma tu email con el enlace que te enviamos.';
   if (/at least 6 characters/i.test(m)) return 'La contraseña debe tener al menos 6 caracteres.';
+  if (/should be different from the old/i.test(m)) return 'La contraseña nueva tiene que ser distinta de la anterior.';
   if (/rate limit/i.test(m)) return 'Demasiados intentos. Espera un poco y vuelve a probar.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'No se pudo conectar con el servidor.';
   if (/Could not find the function|schema cache/i.test(m)) return AVISO_DB;
@@ -215,7 +218,11 @@ async function cargar() {
   const v4 = await Promise.all(['articulos', 'inventario', 'anuncios', 'prendas'].map((t) => sb.from(t).select('*')));
   sinV4 = v4.some((r) => r.error);
   const [articulos, inventario, anuncios, prendas] = v4.map((r) => (sinV4 ? [] : r.data));
-  ciudad = { barrios, edificios, jugadores, productos, registro, mercado, mensajes,
+  // Las elecciones llegaron en la versión 7
+  const v7 = await Promise.all(['candidatos', 'votos'].map((t) => sb.from(t).select('*')));
+  sinV7 = v7.some((r) => r.error);
+  const [candidatos, votos] = v7.map((r) => (sinV7 ? [] : r.data));
+  ciudad = { candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
 }
@@ -242,6 +249,26 @@ const acciones = {
     if (error) throw error;
     usuario = data.user;
   },
+
+  // Recuperar la contraseña: se envía un enlace al email y, al abrirlo,
+  // la web pide la contraseña nueva
+  async olvide() {
+    const campo = $('[data-form="entrar"] [name="email"]');
+    const email = campo ? campo.value.trim() : '';
+    if (!email) { if (campo) campo.focus(); throw new Error('Escribe tu email en «Entrar» y vuelve a pulsar.'); }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw error;
+    avisar('Si ese email tiene cuenta, te hemos enviado un enlace para elegir una contraseña nueva.');
+  },
+  async nuevaClave(form) {
+    if (form.clave.value !== form.clave2.value) throw new Error('Las dos contraseñas no coinciden.');
+    const { data, error } = await sb.auth.updateUser({ password: form.clave.value });
+    if (error) throw error;
+    recuperando = false;
+    usuario = data.user || usuario;
+    avisar('Contraseña cambiada. Ya estás dentro.');
+  },
+  cancelarClave() { recuperando = false; },
 
   async salir() {
     if (SOLO) { Solo.cambiar(false); return; }
@@ -308,6 +335,12 @@ const acciones = {
   },
   construir: (_, d) => rpc('construir', { p_tipo: d.tipo }),
   impuesto: (form) => rpc('fijar_impuesto', { p_valor: entero(form.valor.value) }),
+  async presentarse(form) {
+    await rpc('presentarse', { p_lema: form.lema.value.trim() });
+    avisar('Candidatura registrada. ¡A hacer campaña!');
+  },
+  retirarCandidatura: () => rpc('retirar_candidatura'),
+  votar: (_, d) => rpc('votar', { p_candidato: d.candidato }),
 
   async comerciar(form, _, ev) {
     const vender = ev && ev.submitter && ev.submitter.value === 'vender';
@@ -566,6 +599,7 @@ function htmlAcceso() {
         <label>Email <input name="email" type="email" required autocomplete="email"></label>
         <label>Contraseña <input name="clave" type="password" required autocomplete="current-password"></label>
         <button>Entrar</button>
+        ${SOLO ? '' : '<button type="button" data-accion="olvide" class="plano olvide">¿Olvidaste la contraseña?</button>'}
       </form>
     </div>
     ${htmlOfertaSolo()}
@@ -724,6 +758,61 @@ function htmlTienda(t) {
   </article>`;
 }
 
+// Tiempo que falta hasta una fecha, en corto: «3 d 4 h», «5 h 12 min»
+function quedan(fecha) {
+  const min = Math.max(0, Math.round((new Date(fecha) - Date.now()) / 60000));
+  if (min >= 1440) return `${Math.floor(min / 1440)} d ${Math.floor((min % 1440) / 60)} h`;
+  if (min >= 60) return `${Math.floor(min / 60)} h ${min % 60} min`;
+  return `${min} min`;
+}
+
+// Elecciones a la alcaldía: candidatos, votos y urna
+function htmlElecciones(b, esMio) {
+  if (sinV7 || !b.eleccion_fin) return '';
+  const j = yo();
+  const deAqui = (id) => ciudad.jugadores.find((x) => x.id === id && x.barrio === b.id);
+  const cands = ciudad.candidatos.filter((c) => c.barrio === b.id && deAqui(c.jugador));
+  const votos = ciudad.votos.filter((v) => v.barrio === b.id && deAqui(v.votante) && cands.some((c) => c.jugador === v.candidato));
+  const cuenta = (id) => votos.filter((v) => v.candidato === id).length;
+  cands.sort((x, y) => cuenta(y.jugador) - cuenta(x.jugador) || new Date(x.creado) - new Date(y.creado));
+  const miVoto = j && votos.find((v) => v.votante === j.id);
+  const soyCandidato = j && cands.find((c) => c.jugador === j.id);
+  const conCasa = esMio && !!j.casa;
+  const alcalde = ciudad.jugadores.find((x) => x.id === b.alcalde);
+  const cerrada = new Date(b.eleccion_fin) <= new Date();
+  const total = votos.length;
+
+  const fila = (c) => {
+    const x = deAqui(c.jugador);
+    const n = cuenta(c.jugador);
+    const votado = miVoto && miVoto.candidato === c.jugador;
+    return `<li class="candidato${votado ? ' votado' : ''}">
+      <div class="aspirante"><strong>${esc(x.nombre)}</strong> <span class="nota">Nv ${nivel(x)}${b.alcalde === x.id ? ' · alcalde actual' : ''}</span>
+        ${c.lema ? `<em>«${esc(c.lema)}»</em>` : ''}</div>
+      <div class="recuento"><span class="barra-votos"><span style="width:${total ? Math.round(n * 100 / total) : 0}%"></span></span>
+        <span class="n">${n} ${n === 1 ? 'voto' : 'votos'}</span></div>
+      ${conCasa ? (votado ? '<span class="chip tu-voto">✓ Tu voto</span>'
+        : `<button data-accion="votar" data-candidato="${c.jugador}" class="plano">${miVoto ? 'Cambiar voto' : 'Votar'}</button>`) : ''}
+    </li>`;
+  };
+
+  return `<section class="tarjeta elecciones">
+    <div class="elec-cab"><h3>🗳 Elecciones a la alcaldía</h3>
+      <span class="chip">${cerrada ? 'Recuento en marcha' : `Recuento en ${quedan(b.eleccion_fin)}`}</span></div>
+    <p class="nota">Alcalde: <strong>${alcalde ? esc(alcalde.nombre) : 'vacante'}</strong>. Gana quien tenga más votos el día del recuento; si nadie recibe votos, el alcalde continúa.
+      Votan y se presentan los vecinos con casa en el barrio.</p>
+    ${cands.length ? `<ul class="candidatos">${cands.map(fila).join('')}</ul>`
+      : '<p class="nota vacio">Todavía no se ha presentado nadie.</p>'}
+    ${!esMio ? '' : !conCasa ? '<p class="nota">Alquila una vivienda en el barrio para poder votar o presentarte.</p>' : `
+      <form data-form="presentarse" class="fila">
+        <label>${soyCandidato ? 'Tu lema de campaña' : 'Preséntate: tu lema de campaña'}
+          <input name="lema" maxlength="80" placeholder="Menos impuestos y más parques" value="${soyCandidato ? esc(soyCandidato.lema) : ''}"></label>
+        <button>${soyCandidato ? 'Cambiar lema' : `Presentarme (${dinero(50)})`}</button>
+        ${soyCandidato ? '<button type="button" data-accion="retirarCandidatura" class="plano">Retirar candidatura</button>' : ''}
+      </form>`}
+  </section>`;
+}
+
 function htmlBarrio(b) {
   const j = yo();
   const esMio = !!j && j.barrio === b.id;
@@ -748,6 +837,7 @@ function htmlBarrio(b) {
           <button>Aplicar</button>
         </form>
       </section>` : ''}
+    ${htmlElecciones(b, esMio)}
     ${['residencial', 'comercial', 'industrial', 'verde'].map((z) => htmlZona(z, b, esMio, soyAlcalde)).join('')}`;
 
   const comercios = dbVieja ? `<p class="nota vacio">${AVISO_DB}</p>` : `
@@ -977,7 +1067,15 @@ function pintar() {
   let html;
   const volverAyuda = `<button data-accion="ir" data-pagina="${j ? 'barrio' : 'mapa'}" class="plano volver">← Volver al juego</button>`;
   if (vista.pagina === 'ayuda' && $('#ayuda')) return;   // no cerrar las respuestas abiertas al llegar novedades
-  if (vista.pagina === 'ayuda') html = volverAyuda + htmlAyuda() + volverAyuda;
+  if (recuperando && usuario) html = `
+    <form data-form="nuevaClave" class="tarjeta nueva-clave">
+      <h3>Elige una contraseña nueva</h3>
+      <label>Contraseña nueva <input name="clave" type="password" minlength="6" required autocomplete="new-password"></label>
+      <label>Repítela <input name="clave2" type="password" minlength="6" required autocomplete="new-password"></label>
+      <div class="fila"><button>Guardar contraseña</button>
+        <button type="button" data-accion="cancelarClave" class="plano">Ahora no</button></div>
+    </form>`;
+  else if (vista.pagina === 'ayuda') html = volverAyuda + htmlAyuda() + volverAyuda;
   else if (errorCarga) html = `<p class="nota vacio">No se pudo cargar la ciudad: ${esc(errorCarga)}</p>${SOLO ? '' : htmlOfertaSolo()}`;
   else if (!usuario) html = vista.pagina === 'barrio' && barrioPorId(vista.barrio)
     ? `<button data-accion="ir" data-pagina="mapa" class="plano volver">← Volver al mapa</button>${htmlBarrio(barrioPorId(vista.barrio))}`
@@ -986,7 +1084,7 @@ function pintar() {
   else {
     const b = vista.pagina === 'barrio' ? barrioPorId(vista.barrio) : null;
     html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>`
-      : sinV4 ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
+      : sinV4 ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : sinV7 ? `<p class="evento"><span class="evento-icono">🗳</span><span><strong>Hay novedades por activar</strong><br>Las elecciones a la alcaldía aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
       + htmlCarcel(j) + (
       b ? htmlBarrio(b)
       : vista.pagina === 'vida' ? htmlVida()
@@ -1073,7 +1171,14 @@ document.addEventListener('submit', (ev) => {
       return;
     }
   } else {
+    recuperando = /type=recovery/.test(location.hash);
     sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    sb.auth.onAuthStateChange((evento, sesion) => {
+      if (evento !== 'PASSWORD_RECOVERY') return;
+      recuperando = true;
+      usuario = sesion ? sesion.user : usuario;
+      pintar();
+    });
   }
   const { data } = await sb.auth.getSession();
   usuario = data.session ? data.session.user : null;

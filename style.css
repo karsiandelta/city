@@ -516,3 +516,29 @@ a { color: var(--albero); }
 #aviso { border: 1px solid var(--boton-borde); border-left: 3px solid var(--albero); border-radius: 6px; }
 .opcion { background: var(--boton); border-color: var(--boton-borde); }
 .muestra.elegida, .opcion.elegida { box-shadow: 0 0 0 2px var(--albero); border-color: var(--albero); }
+
+/* ---------- Elecciones ---------- */
+.elecciones { margin-bottom: 4px; }
+.elec-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.elec-cab h3 { margin: 0; }
+.candidatos { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.candidato {
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 8px 10px; background: var(--hundido); border: 1px solid var(--borde); border-radius: var(--radio);
+}
+.candidato.votado { border-color: var(--olivo); }
+.candidato .aspirante em { display: block; color: var(--suave); font-size: .9em; overflow-wrap: anywhere; }
+.candidato .recuento { display: flex; align-items: center; gap: 8px; }
+.candidato .n { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--suave); font-size: .9em; }
+.barra-votos { flex: 1; height: 6px; background: var(--boton); border-radius: 3px; overflow: hidden; }
+.barra-votos > span { display: block; height: 100%; background: var(--acento); }
+.chip.tu-voto { color: var(--olivo); border-color: var(--olivo); }
+.elecciones form.fila label { flex: 1 1 220px; }
+@media (max-width: 560px) {
+  .candidato { grid-template-columns: minmax(0, 1fr) auto; }
+  .candidato .recuento { grid-column: 1 / -1; grid-row: 2; }
+}
+.olvide { align-self: flex-start; font-size: .9em; }
+.nueva-clave { max-width: 420px; margin: 24px auto; display: grid; gap: 10px; }
+.candidato .aspirante { min-width: 0; }
+.candidato .chip.tu-voto, .candidato button { justify-self: end; white-space: nowrap; }

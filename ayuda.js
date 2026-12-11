@@ -189,7 +189,15 @@ function htmlAyuda() {
       ['¿Qué se puede construir?', `<p>Cada zona tiene solares limitados: ${Object.values(ZONAS).map((z) => `${z.nombre.replace('Zona ', '')} ${z.solares}`).join(', ')}. Los edificios no se pueden derribar, así que conviene pensarlo.</p>${tablaEdificios}`],
       ['¿Qué impuesto conviene?', `<p>Alto llena las arcas pero los vecinos cobran menos y pueden mudarse; bajo atrae gente y tiendas. Los vecinos ven el impuesto de cada barrio antes de mudarse.</p>`],
       ['¿Cómo funciona el Mercado central?', `<p>Solo los alcaldes compran y venden ahí, en nombre del barrio (hasta 50 unidades por operación). El precio de cada recurso <strong>sube cuando hay poco y baja cuando sobra</strong>, y cambia con cada compra o venta de cualquier barrio. Comprar lleva un recargo del 10 % y vender un descuento del 10 %. Los dueños de tiendas se abastecen a ese mismo precio.</p>`],
-      ['¿Puedo dejar de ser alcalde o echar a uno?', `<p>De momento no: el alcalde es quien fundó el barrio y no hay elecciones ni relevo.</p>`],
+      ['¿Cómo funcionan las elecciones?', `<p>Cada barrio vota a su alcalde <strong>cada 7 días</strong> (cada día en el modo de un jugador). La urna está en la página del barrio, con la cuenta atrás hasta el recuento.</p>${lista([
+        `<strong>Presentarse</strong> cuesta ${d(50)} de tasas (van a los fondos del barrio) y puedes poner un lema de campaña de hasta 80 letras. Puedes cambiar el lema gratis o retirarte cuando quieras.`,
+        '<strong>Votar</strong> es gratis, el voto es público y puedes cambiarlo hasta el recuento. Los candidatos también votan (a sí mismos, si quieren).',
+        'Para votar o presentarte tienes que estar empadronado: <strong>tener casa alquilada en el barrio</strong>.',
+        'El recuento se hace solo cuando vence el plazo: gana quien tenga más votos, y hace falta al menos uno.',
+        'En caso de empate sigue el alcalde actual si está entre los empatados; si no, gana quien se presentó antes.',
+        'Tras el recuento se borran votos y candidaturas y empieza una campaña nueva.'])}`],
+      ['¿Qué pasa si nadie se presenta o nadie vota?', `<p>El alcalde continúa. La excepción: si el alcalde lleva <strong>más de 7 días sin entrar al juego</strong>, en el siguiente recuento le releva automáticamente el vecino activo de más nivel, para que ningún barrio se quede abandonado.</p>`],
+      ['¿Puedo dejar de ser alcalde o echar a uno?', `<p>Se le echa en las urnas: preséntate (o apoya a otro candidato) y consigue más votos que él. Un alcalde no puede dimitir ni mudarse mientras lo sea; deja el cargo cuando pierde unas elecciones, y entonces vuelve a ser un vecino más. Si te mudas de barrio pierdes tu candidatura y tu voto.</p>`],
     ]],
     ['🎉', 'Eventos, ranking y vida social', [
       ['¿Qué son los eventos del día?', `<p>Cada día (cambia a la 1:00 o 2:00 de la madrugada, hora peninsular) un barrio distinto tiene un evento. Se anuncia arriba del mapa.</p>${tablaEventos}`],

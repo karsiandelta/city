@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 6: oro y personalización de pago).
+-- Ciudad de Barrios: base de datos completa (versión 7: elecciones a la alcaldía).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -180,6 +180,23 @@ alter table public.prendas drop constraint if exists prendas_ranura_check;
 alter table public.prendas add constraint prendas_ranura_check
   check (ranura in ('gorro', 'torso', 'gafas', 'casa', 'pelo', 'espalda', 'mascota', 'efecto'));
 
+-- Elecciones (versión 7): cada barrio vota a su alcalde cada cierto tiempo.
+alter table public.jugadores add column if not exists visto timestamptz not null default now();
+alter table public.barrios add column if not exists eleccion_fin timestamptz;
+create table if not exists public.candidatos (
+  jugador uuid primary key references public.jugadores (id) on delete cascade,
+  barrio  int  not null references public.barrios (id),
+  lema    text not null default '',
+  creado  timestamptz not null default now()
+);
+create table if not exists public.votos (
+  votante   uuid primary key references public.jugadores (id) on delete cascade,
+  barrio    int  not null references public.barrios (id),
+  candidato uuid not null references public.jugadores (id) on delete cascade,
+  creado    timestamptz not null default now()
+);
+create index if not exists votos_candidato on public.votos (candidato);
+
 -- =====================================================================
 -- Permisos: todo el mundo puede LEER la ciudad; nadie puede escribir
 -- directamente en las tablas. Los cambios solo se hacen con las
@@ -189,7 +206,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'productos', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
-                                'articulos', 'inventario', 'anuncios', 'prendas'] loop
+                                'articulos', 'inventario', 'anuncios', 'prendas', 'candidatos', 'votos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -452,6 +469,96 @@ as $$
   from (select ((now() at time zone 'utc')::date - date '2026-01-01') as d) x
 $$;
 
+-- ---------- Elecciones ----------
+-- Cada cuánto se vota (en el modo de un jugador, que no tiene semanas por delante, cada día)
+create or replace function privado.plazo_eleccion()
+returns interval language sql stable set search_path = ''
+as $$
+  select case when to_regnamespace('solo') is null then interval '7 days' else interval '1 day' end;
+$$;
+
+update public.barrios set eleccion_fin = now() + privado.plazo_eleccion() where eleccion_fin is null;
+
+-- Si ha llegado el día, cuenta los votos del barrio y nombra alcalde.
+--  · Gana el candidato con más votos (hace falta al menos uno). En caso de
+--    empate sigue el alcalde actual si está entre los empatados y, si no,
+--    gana quien se presentó antes.
+--  · Si nadie recibe votos, el alcalde sigue... salvo que lleve más de
+--    7 días sin aparecer: entonces le releva el vecino activo con más nivel.
+create or replace function privado.escrutinio(p_barrio int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  b       public.barrios;
+  v_gan   uuid;
+  v_votos int;
+  v_total int;
+  v_nom   text;
+  v_visto timestamptz;
+begin
+  if not exists (select 1 from public.barrios
+                  where id = p_barrio and (eleccion_fin is null or eleccion_fin <= now())) then
+    return;
+  end if;
+  select * into b from public.barrios where id = p_barrio for update;
+  if b.eleccion_fin is null then
+    update public.barrios set eleccion_fin = now() + privado.plazo_eleccion() where id = p_barrio;
+    return;
+  end if;
+  if b.eleccion_fin > now() then return; end if;
+
+  -- Solo cuentan los candidatos y los votantes que siguen viviendo aquí
+  delete from public.candidatos c
+   where c.barrio = p_barrio
+     and not exists (select 1 from public.jugadores x where x.id = c.jugador and x.barrio = p_barrio);
+  delete from public.votos v
+   where v.barrio = p_barrio
+     and (not exists (select 1 from public.jugadores x where x.id = v.votante and x.barrio = p_barrio)
+       or not exists (select 1 from public.candidatos c where c.jugador = v.candidato and c.barrio = p_barrio));
+
+  select count(*) into v_total from public.votos where barrio = p_barrio;
+  select c.jugador, count(v.votante) into v_gan, v_votos
+    from public.candidatos c
+    left join public.votos v on v.candidato = c.jugador
+   where c.barrio = p_barrio
+   group by c.jugador, c.creado
+   order by count(v.votante) desc, (c.jugador is not distinct from b.alcalde) desc, c.creado
+   limit 1;
+
+  if v_gan is not null and v_votos > 0 then
+    select nombre into v_nom from public.jugadores where id = v_gan;
+    if v_gan is distinct from b.alcalde then
+      update public.barrios set alcalde = v_gan where id = p_barrio;
+      insert into public.registro (barrio, texto) values (p_barrio,
+        '🗳 Elecciones: ' || v_nom || ' gana con ' || v_votos || ' de ' || v_total || ' votos y es el nuevo alcalde.');
+    else
+      insert into public.registro (barrio, texto) values (p_barrio,
+        '🗳 Elecciones: ' || v_nom || ' revalida la alcaldía con ' || v_votos || ' de ' || v_total || ' votos.');
+    end if;
+  else
+    select visto into v_visto from public.jugadores where id = b.alcalde;
+    if b.alcalde is null or v_visto < now() - interval '7 days' then
+      select x.id, x.nombre into v_gan, v_nom from public.jugadores x
+       where x.barrio = p_barrio and x.id is distinct from b.alcalde
+         and x.visto > now() - interval '3 days'
+       order by x.xp desc, x.visto desc, x.id limit 1;
+      if v_gan is not null then
+        update public.barrios set alcalde = v_gan where id = p_barrio;
+        insert into public.registro (barrio, texto) values (p_barrio,
+          '🗳 El alcalde lleva días sin aparecer: ' || v_nom || ' asume la alcaldía.');
+      end if;
+    elsif exists (select 1 from public.candidatos where barrio = p_barrio) then
+      insert into public.registro (barrio, texto) values (p_barrio,
+        '🗳 Elecciones sin votos: el alcalde continúa.');
+    end if;
+  end if;
+
+  delete from public.votos where barrio = p_barrio;
+  delete from public.candidatos where barrio = p_barrio;
+  update public.barrios set eleccion_fin = now() + privado.plazo_eleccion() where id = p_barrio;
+end $$;
+
 -- Devuelve el jugador que hace la petición, ya puesto al día: alquileres,
 -- energía, felicidad e intereses del banco según el tiempo transcurrido.
 create or replace function privado.jugador_actual()
@@ -520,8 +627,9 @@ begin
      set dinero = j.dinero, energia = j.energia, energia_ts = j.energia_ts,
          casa = j.casa, alquiler_ts = j.alquiler_ts,
          felicidad = j.felicidad, felicidad_ts = j.felicidad_ts,
-         banco = j.banco, banco_ts = j.banco_ts
+         banco = j.banco, banco_ts = j.banco_ts, visto = now()
    where id = j.id;
+  perform privado.escrutinio(j.barrio);
   return j;
 end $$;
 
@@ -627,13 +735,15 @@ begin
   select nombre into v_nuevo from public.barrios where id = p_barrio;
   if not found then raise exception 'Ese barrio no existe.'; end if;
   if exists (select 1 from public.barrios where id = j.barrio and alcalde = j.id) then
-    raise exception 'El alcalde no puede abandonar su barrio.';
+    raise exception 'El alcalde no puede abandonar su barrio: antes tiene que perder unas elecciones.';
   end if;
   if j.dinero < 50 then raise exception 'La mudanza cuesta 50 ¤ y no te llega.'; end if;
   update public.jugadores
      set barrio = p_barrio, casa = null, trabajo = null, turnos = 0,
          dinero = dinero - 50, energia = least(energia, 60 + j.forma)
    where id = j.id;
+  delete from public.candidatos where jugador = j.id;
+  delete from public.votos where votante = j.id or candidato = j.id;
   insert into public.registro (barrio, texto) values
     (j.barrio, j.nombre || ' se marcha a ' || v_nuevo || '.'),
     (p_barrio, j.nombre || ' llega al barrio.');
@@ -1736,6 +1846,58 @@ begin
   return v_total;
 end $$;
 
+-- ---------- Elecciones: acciones ----------
+-- Para presentarse y para votar hay que estar empadronado: tener casa en el barrio.
+create or replace function public.presentarse(p_lema text default '')
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j      public.jugadores := privado.jugador_actual();
+  v_lema text := left(btrim(regexp_replace(coalesce(p_lema, ''), '\s+', ' ', 'g')), 80);
+begin
+  if j.casa is null then raise exception 'Para presentarte necesitas tener casa en el barrio.'; end if;
+  if exists (select 1 from public.candidatos where jugador = j.id) then
+    update public.candidatos set lema = v_lema where jugador = j.id;
+    return;
+  end if;
+  if j.dinero < 50 then raise exception 'Presentarse cuesta 50 ¤ de tasas y no te llega.'; end if;
+  update public.jugadores set dinero = dinero - 50 where id = j.id;
+  update public.barrios set fondos = fondos + 50 where id = j.barrio;
+  insert into public.candidatos (jugador, barrio, lema) values (j.id, j.barrio, v_lema);
+  insert into public.registro (barrio, texto) values (j.barrio,
+    '🗳 ' || j.nombre || ' se presenta a la alcaldía' || case when v_lema <> '' then ': «' || v_lema || '»' else '.' end);
+end $$;
+
+create or replace function public.retirar_candidatura()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare j public.jugadores := privado.jugador_actual();
+begin
+  delete from public.candidatos where jugador = j.id;
+  if not found then raise exception 'No te has presentado a las elecciones.'; end if;
+  delete from public.votos where candidato = j.id;
+  insert into public.registro (barrio, texto) values (j.barrio, '🗳 ' || j.nombre || ' retira su candidatura.');
+end $$;
+
+-- El voto es público y se puede cambiar hasta el día del recuento.
+create or replace function public.votar(p_candidato uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare j public.jugadores := privado.jugador_actual();
+begin
+  if j.casa is null then raise exception 'Para votar necesitas tener casa en el barrio.'; end if;
+  if not exists (select 1 from public.candidatos c
+                   join public.jugadores x on x.id = c.jugador and x.barrio = c.barrio
+                  where c.jugador = p_candidato and c.barrio = j.barrio) then
+    raise exception 'Ese vecino no es candidato en tu barrio.';
+  end if;
+  insert into public.votos (votante, barrio, candidato) values (j.id, j.barrio, p_candidato)
+    on conflict (votante) do update set barrio = excluded.barrio, candidato = excluded.candidato, creado = now();
+end $$;
+
 -- Solo los jugadores con sesión iniciada pueden ejecutar las acciones
 do $$
 declare f text;
@@ -1750,7 +1912,8 @@ begin
     'extraer(text)', 'fabricar(text)', 'vender_central(text, int)', 'comprar_central(text)',
     'poner_venta(text, int, int)', 'retirar_venta(text)', 'comprar_articulo(uuid, text)',
     'delinquir(text)', 'fianza()', 'abogado()',
-    'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()', 'premio_anuncio()'
+    'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()', 'premio_anuncio()',
+    'presentarse(text)', 'retirar_candidatura()', 'votar(uuid)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1764,7 +1927,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
-                                'inventario', 'anuncios'] loop
+                                'inventario', 'anuncios', 'candidatos', 'votos'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
