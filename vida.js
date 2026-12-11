@@ -294,16 +294,16 @@ function htmlIndustria(j, b) {
 
   return `
     <ol class="cadena" aria-label="Cadena de producción">
-      <li><span>⛏️</span>Mina<small>mineral</small></li>
-      <li><span>🏗️</span>Planta<small>piezas</small></li>
-      <li><span>🛠️</span>Montaje<small>producto</small></li>
-      <li><span>🛍️</span>Venta<small>tienda o mayorista</small></li>
+      <li><span>⛏</span>Mina<small>mineral</small></li>
+      <li><span>🏗</span>Planta<small>piezas</small></li>
+      <li><span>🛠</span>Montaje<small>producto</small></li>
+      <li><span>🛍</span>Venta<small>tienda o mayorista</small></li>
     </ol>
 
     <h3 class="titulo-seccion">🎒 Tu inventario</h3>
     ${htmlInventario(j)}
 
-    <h3 class="titulo-seccion">⛏️ Mina</h3>
+    <h3 class="titulo-seccion">⛏ Mina</h3>
     ${hayEdificio(b, 'mina') ? `
       <p class="nota">Cada bajada cuesta 20 ⚡ y saca 2 unidades. El yacimiento de ${esc(b.nombre)} es de <strong>${esc(articuloPorId(yac).nombre.toLowerCase())}</strong>: de eso sacas el doble.</p>
       <div class="rejilla minerales">${de('mineral').map((a) => `
@@ -313,10 +313,10 @@ function htmlIndustria(j, b) {
           <small>+${a.id === yac ? 4 : 2} · tienes ${tengo(a.id)}</small>
         </button>`).join('')}</div>` : falta('mina', 'mina')}
 
-    <h3 class="titulo-seccion">🏗️ Planta industrial</h3>
+    <h3 class="titulo-seccion">🏗 Planta industrial</h3>
     ${hayEdificio(b, 'planta') ? `<ul class="encargos tarjeta">${de('pieza').map(fila).join('')}</ul>` : falta('planta', 'planta industrial')}
 
-    <h3 class="titulo-seccion">🛠️ Nave de montaje</h3>
+    <h3 class="titulo-seccion">🛠 Nave de montaje</h3>
     ${hayEdificio(b, 'montaje') ? `<ul class="encargos tarjeta">${de('producto').map(fila).join('')}</ul>` : falta('montaje', 'nave de montaje')}
 
     <h3 class="titulo-seccion">💶 Vender al mayorista</h3>
@@ -344,7 +344,7 @@ function htmlCrimen(j, b) {
   const min = minutosCarcel(j);
   return `
     <section class="tarjeta bajos">
-      <h3>🕶️ Tu expediente</h3>
+      <h3>🕶 Tu expediente</h3>
       <p class="precio">${fama} <small>de fama criminal · ${rangoCriminal(fama)}</small></p>
       <div class="barra-fama" role="img" aria-label="Fama criminal ${fama} de 100"><i style="width:${fama}%"></i></div>
       <p class="nota">Cada golpe sube tu fama. Con más fama te ofrecen golpes mayores, pero te pillan antes y, a partir de 30, la escuela, la clínica, la oficina y la biblioteca no te contratan.</p>
@@ -413,8 +413,8 @@ function htmlVida() {
       <span class="ficha-avatar">${Pixel.avatar(j.aspecto, j.nombre)}</span>
       <div>
         <h2>${esc(j.nombre)}</h2>
-        <p>Nivel ${nivel(j)} · vecino de ${esc(b.nombre)}${b.alcalde === j.id ? ' · 🏛️ alcalde' : ''}</p>
-        <p class="nota">💪 Forma física ${j.forma || 0}/${CFG.formaMax} · energía máxima ${energiaMax(j)}${j.fama > 0 ? ` · 🕶️ ${rangoCriminal(j.fama)}` : ''}</p>
+        <p>Nivel ${nivel(j)} · vecino de ${esc(b.nombre)}${b.alcalde === j.id ? ' · 🏛 alcalde' : ''}</p>
+        <p class="nota">💪 Forma física ${j.forma || 0}/${CFG.formaMax} · energía máxima ${energiaMax(j)}${j.fama > 0 ? ` · 🕶 ${rangoCriminal(j.fama)}` : ''}</p>
       </div>
     </section>
     <div class="segmentos" role="tablist">
@@ -447,7 +447,7 @@ function htmlCalle(gente, b) {
   if (!gente.length) return '<p class="nota">Este barrio aún no tiene vecinos.</p>';
   return `<ul class="calle">${gente.map((x) => `<li>
     ${Pixel.escena(x)}
-    <span><strong>${b.alcalde === x.id ? '🏛️ ' : ''}${esc(x.nombre)}</strong> · Nv ${nivel(x)}${x.fama >= 30 ? ' · 🕶️' : ''}</span>
+    <span><strong>${b.alcalde === x.id ? '🏛 ' : ''}${esc(x.nombre)}</strong> · Nv ${nivel(x)}${x.fama >= 30 ? ' · 🕶' : ''}</span>
   </li>`).join('')}</ul>`;
 }
 

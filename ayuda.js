@@ -20,7 +20,7 @@ function infoObra(tipo) {
     + ` (${[t.actividad.precio ? dinero(t.actividad.precio) : '', t.actividad.energia ? `${t.actividad.energia} ⚡` : ''].filter(Boolean).join(' y ') || 'gratis'})`);
   if (t.actividad && t.actividad.precio) l.push('💰 La mitad de lo que se paga va a los fondos del barrio');
   if (t.produce) l.push(`📦 Cada turno trabajado da +${t.base} ${RECURSOS[t.produce].icono} al almacén${tipo === 'taller' ? ' (gasta 2 🧱)' : ''}`, '⭐ Un 50 % más si es la especialidad del barrio');
-  if (t.industria) l.push(`⚙️ ${t.industria}`);
+  if (t.industria) l.push(`⚙ ${t.industria}`);
   if (tipo === 'oficina') l.push('💼 No produce nada, pero da los empleos mejor pagados de la industria');
   if (p) l.push(`👷 Empleo: ${p[2]} plazas de ${p[0].toLowerCase()} a ${dinero(p[1])} por turno${t.nivel > 1 ? ` (pide nivel ${t.nivel})` : ''}`);
   return l;
@@ -139,7 +139,7 @@ function htmlAyuda() {
       ['¿Puedo vender lo que fabrico?', `<p>Sí: minerales, piezas, móviles, ordenadores y vehículos se pueden poner a la venta en tu tienda al precio que quieras (hasta 99999 ¤). Si los retiras, vuelven a tu inventario.</p>`],
       ['¿Qué pasa si cierro la tienda?', `<p>Los artículos que tenías anunciados vuelven a tu inventario, pero <strong>pierdes el género de la trastienda y la licencia no se devuelve</strong>.</p>`],
     ]],
-    ['⚙️', 'Industria', [
+    ['⚙', 'Industria', [
       ['¿Cómo funciona la cadena de producción?', `<p>Tiene tres pasos, cada uno en un edificio que debe existir <strong>en tu barrio</strong> (los construye el alcalde). No hace falta estar contratado en ellos.</p><ol><li><strong>Mina</strong>: extraes mineral (hierro, cobre, silicio).</li><li><strong>Planta</strong>: conviertes mineral en piezas (acero, cable, chips).</li><li><strong>Montaje</strong>: con piezas montas productos (móvil, ordenador, bici, patinete, coche).</li></ol>${tablaArticulos}<p>Todo se hace desde <strong>Mi vida → Industria</strong> y va a tu inventario personal.</p>`],
       ['¿Cuánto mineral saco?', `<p>2 unidades por extracción (20 ⚡), o <strong>4 si es el yacimiento de tu barrio</strong>:</p>${lista(yacimientos)}`],
       ['¿Qué hago con lo que fabrico?', lista([
@@ -153,7 +153,7 @@ function htmlAyuda() {
         '<strong>Móvil</strong>: de momento es solo para vender; da buen dinero.',
         'Si vendes el vehículo que llevabas puesto, desaparece de tu avatar.'])],
     ]],
-    ['🕶️', 'Bajos fondos y cárcel', [
+    ['🕶', 'Bajos fondos y cárcel', [
       ['¿Cómo funciona el crimen?', `<p>Desde el nivel ${NIVEL_CRIMEN}, en <strong>Mi vida → Bajos fondos</strong>. Cada golpe tiene una probabilidad de éxito. Los golpes grandes exigen fama criminal, que se gana dando golpes pequeños.</p>${tablaGolpes}<p>Cuanta más fama tienes, más te vigilan: la probabilidad de éxito baja un punto por cada 4 de fama (nunca menos del 15 %).</p>`],
       ['¿Qué pasa si me pillan?', lista([
         'Pagas una multa (como mucho, el dinero que lleves en mano: lo del banco está a salvo).',
@@ -174,7 +174,7 @@ function htmlAyuda() {
       ['¿Para qué sirve el banco?', `<p>En <strong>Mi vida → Banco</strong>. Lo que ingresas da un <strong>2 % de interés al día</strong> (máximo ${d(50)} diarios) y está a salvo de las multas. Ingresar y retirar es gratis e inmediato. Para pagar cualquier cosa necesitas el dinero en mano.</p>`],
       ['¿Puedo dar dinero a otro jugador?', `<p>Sí, desde el banco: escribes su nombre exacto y la cantidad. No hay comisión. Sirve para préstamos, regalos o tratos entre jugadores (por ejemplo, pagar a alguien para que te fabrique algo).</p>`],
     ]],
-    ['🏛️', 'Alcaldes y economía del barrio', [
+    ['🏛', 'Alcaldes y economía del barrio', [
       ['¿Qué hace un alcalde?', lista([
         '<strong>Construir</strong> en los solares libres con fondos y materiales del barrio.',
         `<strong>Fijar el impuesto</strong> (0 a ${CFG.impuestoMax} %) sobre sueldos, encargos y ventas.`,

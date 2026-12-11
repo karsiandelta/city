@@ -32,15 +32,15 @@ const TIPOS = {
     actividad: { texto: 'Una ronda con los vecinos', efecto: '+25 😊', boton: 'Tomar algo', precio: 12 } },
   cine: { zona: 'comercial', icono: '🎬', nombre: 'Cine', coste: 550, mat: 14,
     actividad: { texto: 'Sesión de tarde con palomitas', efecto: '+35 😊', boton: 'Ver una película', precio: 20 } },
-  gimnasio: { zona: 'comercial', icono: '🏋️', nombre: 'Gimnasio', coste: 500, mat: 12, nivel: 2,
+  gimnasio: { zona: 'comercial', icono: '🏋', nombre: 'Gimnasio', coste: 500, mat: 12, nivel: 2,
     actividad: { texto: 'Cada sesión sube 1 punto tu energía máxima (hasta +20)', efecto: '+8 😊 · +1 💪', boton: 'Entrenar', precio: 10, energia: 20 } },
   granja: { zona: 'industrial', icono: '🚜', nombre: 'Granja', coste: 400, mat: 8, produce: 'alimentos', base: 4 },
   fabrica: { zona: 'industrial', icono: '🏭', nombre: 'Fábrica', coste: 500, mat: 10, produce: 'materiales', base: 3 },
   taller: { zona: 'industrial', icono: '🔧', nombre: 'Taller', coste: 500, mat: 12, produce: 'bienes', base: 2 },
   oficina: { zona: 'industrial', icono: '🏢', nombre: 'Oficina', coste: 800, mat: 20, nivel: 3 },
-  mina: { zona: 'industrial', icono: '⛏️', nombre: 'Mina', coste: 600, mat: 15, industria: 'Aquí se extrae mineral: hierro, cobre y silicio.' },
-  planta: { zona: 'industrial', icono: '🏗️', nombre: 'Planta', coste: 700, mat: 18, nivel: 2, industria: 'Convierte el mineral en piezas: acero, cable y chips.' },
-  montaje: { zona: 'industrial', icono: '🛠️', nombre: 'Montaje', coste: 900, mat: 22, nivel: 3, industria: 'Monta productos terminados: ordenadores, móviles y vehículos.' },
+  mina: { zona: 'industrial', icono: '⛏', nombre: 'Mina', coste: 600, mat: 15, industria: 'Aquí se extrae mineral: hierro, cobre y silicio.' },
+  planta: { zona: 'industrial', icono: '🏗', nombre: 'Planta', coste: 700, mat: 18, nivel: 2, industria: 'Convierte el mineral en piezas: acero, cable y chips.' },
+  montaje: { zona: 'industrial', icono: '🛠', nombre: 'Montaje', coste: 900, mat: 22, nivel: 3, industria: 'Monta productos terminados: ordenadores, móviles y vehículos.' },
   parque: { zona: 'verde', icono: '🌳', nombre: 'Parque', coste: 200, mat: 5,
     actividad: { texto: 'Un paseo al aire libre', efecto: '+10 😊', boton: 'Pasear', energia: 5 } },
   escuela: { zona: 'verde', icono: '🎓', nombre: 'Escuela', coste: 600, mat: 15, nivel: 4,
@@ -52,15 +52,15 @@ const TIPOS = {
 };
 
 const ZONAS = {
-  residencial: { nombre: 'Zona residencial', solares: 4, color: '#f3dcae' },
-  comercial: { nombre: 'Zona comercial', solares: 6, color: '#f5bfa6' },
-  industrial: { nombre: 'Zona industrial', solares: 7, color: '#cbc7d3' },
-  verde: { nombre: 'Zona verde y servicios', solares: 4, color: '#b8dc9e' },
+  residencial: { nombre: 'Zona residencial', solares: 4, color: '#8d7a4c' },
+  comercial: { nombre: 'Zona comercial', solares: 6, color: '#95594a' },
+  industrial: { nombre: 'Zona industrial', solares: 7, color: '#566173' },
+  verde: { nombre: 'Zona verde y servicios', solares: 4, color: '#4c7350' },
 };
 
 const EVENTOS = {
   fiesta: { icono: '🎉', nombre: 'Fiesta mayor', efecto: 'salarios +50 %' },
-  mercadillo: { icono: '🏷️', nombre: 'Mercadillo', efecto: 'precios de la tienda municipal −30 %' },
+  mercadillo: { icono: '🏷', nombre: 'Mercadillo', efecto: 'precios de la tienda municipal −30 %' },
   cosecha: { icono: '✨', nombre: 'Racha productiva', efecto: 'producción ×2' },
   feria: { icono: '🎡', nombre: 'Feria', efecto: 'el ocio da el doble de felicidad' },
 };
@@ -70,13 +70,13 @@ const ENCARGOS = {
   perros: { icono: '🐕', nombre: 'Pasear perros', energia: 10, paga: 7, extra: '+5 😊' },
   reparto: { icono: '🛵', nombre: 'Repartir paquetes', energia: 15, paga: 14 },
   pesca: { icono: '🎣', nombre: 'Pescar en el río', energia: 20, paga: 8, extra: '+3 🌾 al barrio' },
-  chatarra: { icono: '♻️', nombre: 'Recoger chatarra', energia: 20, paga: 9, extra: '+2 🧱 al barrio' },
+  chatarra: { icono: '♻', nombre: 'Recoger chatarra', energia: 20, paga: 9, extra: '+2 🧱 al barrio' },
   clases: { icono: '📝', nombre: 'Clases particulares', energia: 20, paga: 28, nivel: 3 },
   programar: { icono: '💻', nombre: 'Programar por encargo', energia: 20, paga: 45, nivel: 3, extra: 'pide un ordenador' },
   comunidad: { icono: '🧹', nombre: 'Servicio comunitario', energia: 20, paga: 0, extra: '−5 de fama criminal' },
 };
 
-const ICONO_PRODUCTO = { 1: '🥖', 2: '☕', 3: '🍲', 4: '👕', 5: '🛋️', 6: '🍦', 7: '🍕', 8: '🎂', 9: '📖', 10: '🧸', 11: '👟', 12: '🎮' };
+const ICONO_PRODUCTO = { 1: '🥖', 2: '☕', 3: '🍲', 4: '👕', 5: '🛋', 6: '🍦', 7: '🍕', 8: '🎂', 9: '📖', 10: '🧸', 11: '👟', 12: '🎮' };
 const ICONOS_TIENDA = ['🏪', '🥖', '☕', '🍕', '🍦', '🎂', '👗', '👟', '📚', '🎮', '🧸', '🎁'];
 
 // En línea se habla con Supabase; en el modo un jugador, con una base de
@@ -417,7 +417,7 @@ function htmlMapa() {
 
   const barcos = [[0.5, 0.2, '#c23a2c'], [0.5, 0.52, '#1b3f94'], [0.5, 0.86, '#e3a71f']].map(([u, v, c], i) => {
     const x = ancho * u - 9, y = alto * v + (i % 2 ? 30 : -30);
-    return `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})" class="barco"><rect x="7" y="0" width="2" height="9" fill="#5a3a1e"/><rect x="9" y="1" width="6" height="6" fill="#fff"/><rect x="0" y="9" width="18" height="4" fill="${c}"/><rect x="2" y="13" width="14" height="2" fill="${c}"/><rect x="-3" y="15" width="24" height="1" fill="#fff" opacity=".7"/></g>`;
+    return `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})" class="barco"><rect x="7" y="0" width="2" height="9" fill="#5a3a1e"/><rect x="9" y="1" width="6" height="6" fill="#fff"/><rect x="0" y="9" width="18" height="4" fill="${c}"/><rect x="2" y="13" width="14" height="2" fill="${c}"/><rect x="-3" y="15" width="24" height="1" fill="#5f7f9c" opacity=".7"/></g>`;
   }).join('');
 
   const dibujo = barrios.map((b) => {
@@ -473,9 +473,9 @@ function htmlMapa() {
       <svg class="mapa-ciudad" viewBox="0 0 ${ancho} ${alto}" role="group" aria-label="Mapa de la ciudad" shape-rendering="crispEdges">
         <defs>
           <pattern id="olas" width="48" height="28" patternUnits="userSpaceOnUse">
-            <rect width="48" height="28" fill="#6ec1e4"/>
-            <rect x="6" y="6" width="10" height="2" fill="#9bd8f0"/><rect x="16" y="8" width="6" height="2" fill="#9bd8f0"/>
-            <rect x="30" y="20" width="10" height="2" fill="#9bd8f0"/><rect x="40" y="22" width="6" height="2" fill="#9bd8f0"/>
+            <rect width="48" height="28" fill="#0d1a27"/>
+            <rect x="6" y="6" width="10" height="2" fill="#15283a"/><rect x="16" y="8" width="6" height="2" fill="#15283a"/>
+            <rect x="30" y="20" width="10" height="2" fill="#15283a"/><rect x="40" y="22" width="6" height="2" fill="#15283a"/>
           </pattern>
         </defs>
         <rect width="${ancho}" height="${alto}" fill="url(#olas)"/>
@@ -539,8 +539,8 @@ function htmlNav() {
     return `<button data-accion="ir" data-pagina="${pagina}" class="${activa ? 'activa' : ''}" ${activa ? 'aria-current="page"' : ''}>
       <span class="nav-icono">${icono}</span><span>${texto}</span></button>`;
   };
-  return item('mapa', '🗺️', 'Ciudad') + item('barrio', '🏘️', 'Barrio') + item('vida', '🧑', 'Mi vida')
-    + item('tiendas', '🛍️', 'Tiendas') + item('mercado', '⚖️', 'Mercado') + item('ranking', '🏆', 'Ranking');
+  return item('mapa', '🗺', 'Ciudad') + item('barrio', '🏘', 'Barrio') + item('vida', '🧑', 'Mi vida')
+    + item('tiendas', '🛍', 'Tiendas') + item('mercado', '⚖', 'Mercado') + item('ranking', '🏆', 'Ranking');
 }
 
 // ---------- Pantallas ----------
@@ -740,7 +740,7 @@ function htmlBarrio(b) {
   const lugares = `
     ${soyAlcalde ? `
       <section class="tarjeta alcaldia">
-        <h3>🏛️ Alcaldía</h3>
+        <h3>🏛 Alcaldía</h3>
         <p class="nota">Construye en los solares libres de cada zona (cuesta fondos y materiales) y comercia con el excedente en el Mercado.</p>
         <form data-form="impuesto" class="fila">
           <label>Impuesto sobre salarios y ventas (0–${CFG.impuestoMax} %)
@@ -874,11 +874,11 @@ function htmlMiTienda() {
 
 function htmlTiendas() {
   const j = yo();
-  if (dbVieja) return `<h2 class="titulo-seccion">🛍️ Tiendas</h2><p class="nota vacio">${AVISO_DB}</p>`;
+  if (dbVieja) return `<h2 class="titulo-seccion">🛍 Tiendas</h2><p class="nota vacio">${AVISO_DB}</p>`;
   const otras = ciudad.tiendas.filter((t) => t.dueno !== j.id)
     .sort((a, c) => (c.barrio === j.barrio) - (a.barrio === j.barrio) || c.ventas - a.ventas);
   return `
-    <h2 class="titulo-seccion">🛍️ Tu tienda</h2>
+    <h2 class="titulo-seccion">🛍 Tu tienda</h2>
     ${htmlMiTienda()}
     <h2 class="titulo-seccion">Tiendas de la ciudad</h2>
     ${otras.length ? `<div class="rejilla">${otras.map(htmlTienda).join('')}</div>`
@@ -891,14 +891,14 @@ function htmlMercado() {
   const b = barrioPorId(j.barrio);
   const soyAlcalde = b.alcalde === j.id;
   return `
-    <h2 class="titulo-seccion">⚖️ Mercado central</h2>
+    <h2 class="titulo-seccion">⚖ Mercado central</h2>
     <p class="nota">Aquí los barrios compran lo que les falta y venden lo que les sobra. El precio sube cuando el mercado tiene pocas existencias y baja cuando sobran.
       ${soyAlcalde ? `Operas con los fondos de ${esc(b.nombre)}: <strong>${dinero(b.fondos)}</strong>.` : 'Solo el alcalde de cada barrio puede comprar y vender.'}</p>
     <div class="rejilla">
       ${ciudad.mercado.map((m) => {
         const r = RECURSOS[m.recurso] || { icono: '', nombre: m.recurso };
         const precio = precioMercado(m);
-        const tendencia = precio > m.base ? '📈 caro' : precio < m.base ? '📉 barato' : '➡️ normal';
+        const tendencia = precio > m.base ? '📈 caro' : precio < m.base ? '📉 barato' : '➡ normal';
         return `<article class="tarjeta">
           <h3>${r.icono} ${esc(r.nombre)}</h3>
           <p class="precio">${dinero(precio)} <small>por unidad · ${tendencia}</small></p>
@@ -945,7 +945,7 @@ function htmlRanking() {
         <td>${nivel(x)}</td><td>${dinero(p)}</td></tr>`).join('')}</tbody>
     </table></div>
     ${tiendas.length ? `
-    <h2 class="titulo-seccion">🛍️ Tiendas que más venden</h2>
+    <h2 class="titulo-seccion">🛍 Tiendas que más venden</h2>
     <div class="tabla-marco"><table>
       <thead><tr><th></th><th>Tienda</th><th>Dueño</th><th>Barrio</th><th>Ventas</th><th>Ingresos</th></tr></thead>
       <tbody>${tiendas.map((t, i) => `<tr class="${j && t.dueno === j.id ? 'mio' : ''}">
@@ -953,7 +953,7 @@ function htmlRanking() {
         <td>${esc((barrioPorId(t.barrio) || {}).nombre || '')}</td><td>${t.ventas}</td><td>${dinero(t.ingresos)}</td></tr>`).join('')}</tbody>
     </table></div>` : ''}
     ${buscados.length ? `
-    <h2 class="titulo-seccion">🕶️ Los más buscados</h2>
+    <h2 class="titulo-seccion">🕶 Los más buscados</h2>
     <div class="tabla-marco"><table>
       <thead><tr><th></th><th>Jugador</th><th>Barrio</th><th>Fama</th><th>Rango</th></tr></thead>
       <tbody>${buscados.map((x, i) => `<tr class="${j && j.id === x.id ? 'mio' : ''}">
@@ -985,8 +985,8 @@ function pintar() {
   else if (!j) html = htmlCrearPersonaje();
   else {
     const b = vista.pagina === 'barrio' ? barrioPorId(vista.barrio) : null;
-    html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠️</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>`
-      : sinV4 ? `<p class="evento"><span class="evento-icono">🛠️</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
+    html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>`
+      : sinV4 ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
       + htmlCarcel(j) + (
       b ? htmlBarrio(b)
       : vista.pagina === 'vida' ? htmlVida()
