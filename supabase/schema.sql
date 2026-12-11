@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 7: elecciones a la alcaldía).
+-- Ciudad de Barrios: base de datos completa (versión 8: exploración y coleccionables).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -197,6 +197,50 @@ create table if not exists public.votos (
 );
 create index if not exists votos_candidato on public.votos (candidato);
 
+-- Exploración (versión 8): el personaje sale de expedición y vuelve con
+-- monedas, piezas y objetos de colección.
+create table if not exists public.lugares (
+  id       text primary key,
+  nombre   text not null,
+  icono    text not null,
+  detalle  text not null,
+  minutos  int  not null,
+  energia  int  not null,
+  nivel    int  not null default 1,
+  min_oro  int  not null,     -- monedas (¤) que se encuentran, entre min y max
+  max_oro  int  not null,
+  orden    int  not null default 0
+);
+create table if not exists public.colecciones (
+  id     text primary key,
+  nombre text not null,
+  icono  text not null,
+  premio int  not null default 0,
+  orden  int  not null default 0
+);
+-- rareza: 1 común, 2 raro, 3 épico, 4 único (solo existe uno en toda la ciudad)
+create table if not exists public.hallazgos (
+  id        text primary key,
+  nombre    text not null,
+  icono     text not null,
+  coleccion text not null references public.colecciones (id),
+  rareza    int  not null check (rareza between 1 and 4),
+  lugar     text not null references public.lugares (id),
+  valor     int  not null default 0,
+  orden     int  not null default 0
+);
+create table if not exists public.hallados (
+  jugador  uuid not null references public.jugadores (id) on delete cascade,
+  hallazgo text not null references public.hallazgos (id),
+  cantidad int  not null default 1 check (cantidad >= 1),
+  creado   timestamptz not null default now(),
+  primary key (jugador, hallazgo)
+);
+alter table public.jugadores add column if not exists explora_lugar text;
+alter table public.jugadores add column if not exists explora_fin timestamptz;
+alter table public.jugadores add column if not exists botin jsonb;
+alter table public.jugadores add column if not exists completas text[] not null default '{}';
+
 -- =====================================================================
 -- Permisos: todo el mundo puede LEER la ciudad; nadie puede escribir
 -- directamente en las tablas. Los cambios solo se hacen con las
@@ -206,7 +250,8 @@ do $$
 declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'productos', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
-                                'articulos', 'inventario', 'anuncios', 'prendas', 'candidatos', 'votos'] loop
+                                'articulos', 'inventario', 'anuncios', 'prendas', 'candidatos', 'votos',
+                                'lugares', 'colecciones', 'hallazgos', 'hallados'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -267,6 +312,75 @@ insert into public.articulos (id, nombre, tipo, edificio, energia, receta, preci
 on conflict (id) do update set
   nombre = excluded.nombre, tipo = excluded.tipo, edificio = excluded.edificio,
   energia = excluded.energia, receta = excluded.receta, precio = excluded.precio, orden = excluded.orden;
+
+insert into public.lugares (id, nombre, icono, detalle, minutos, energia, nivel, min_oro, max_oro, orden) values
+  ('ribera',   'Orillas del río',         '🎣', 'Entre juncos y barcas varadas el río deja de todo.',            10, 10, 1, 3,  12,  1),
+  ('casco',    'Casco antiguo',           '🏚', 'Desvanes, rastros y portales con un siglo de polvo.',           20, 14, 1, 5,  20,  2),
+  ('poligono', 'Polígono abandonado',     '🏭', 'Naves cerradas hace décadas: chatarra, piezas y máquinas.',     30, 18, 2, 8,  30,  3),
+  ('bosque',   'Bosque de las afueras',   '🌲', 'Senderos, cuevas y claros donde casi nadie llega.',             45, 22, 3, 10, 40,  4),
+  ('tuneles',  'Túneles del metro viejo', '🚇', 'La línea que nunca se inauguró, a oscuras bajo la ciudad.',     60, 28, 4, 20, 70,  5),
+  ('faro',     'Faro del acantilado',     '🗼', 'Una caminata larga hasta el faro apagado y sus calas.',         90, 35, 6, 40, 120, 6)
+on conflict (id) do update set
+  nombre = excluded.nombre, icono = excluded.icono, detalle = excluded.detalle, minutos = excluded.minutos,
+  energia = excluded.energia, nivel = excluded.nivel, min_oro = excluded.min_oro, max_oro = excluded.max_oro, orden = excluded.orden;
+
+insert into public.colecciones (id, nombre, icono, premio, orden) values
+  ('prensa',    'Hemeroteca',            '📰', 250, 1),
+  ('monedas',   'Numismática',           '🪙', 300, 2),
+  ('natural',   'Gabinete natural',      '🦋', 300, 3),
+  ('industria', 'Museo industrial',      '⚙', 350, 4),
+  ('subsuelo',  'Secretos del subsuelo', '🗝', 450, 5),
+  ('mar',       'Recuerdos del mar',     '⚓', 500, 6),
+  ('unicos',    'Piezas únicas',         '👑', 0,   7)
+on conflict (id) do update set
+  nombre = excluded.nombre, icono = excluded.icono, premio = excluded.premio, orden = excluded.orden;
+
+insert into public.hallazgos (id, nombre, icono, coleccion, rareza, lugar, valor, orden) values
+  ('gaceta1898',  'La Gaceta, 1898: «Llega el tranvía»',          '📰', 'prensa', 1, 'casco',    8,  1),
+  ('heraldo1923', 'El Heraldo, 1923: «Se inaugura el mercado»',   '📰', 'prensa', 1, 'casco',    8,  2),
+  ('diario1947',  'Diario del Puerto, 1947: «La gran riada»',     '📰', 'prensa', 1, 'ribera',   8,  3),
+  ('obrero1931',  'El Obrero, 1931: «Huelga en Las Fábricas»',    '📰', 'prensa', 2, 'poligono', 25, 4),
+  ('noche1962',   'La Noche, 1962: «El metro que nunca abrió»',   '📰', 'prensa', 2, 'tuneles',  25, 5),
+  ('numero1',     'Número 1 de La Gaceta, 1871',                  '🗞', 'prensa', 3, 'casco',    80, 6),
+  ('peseta1869',  'Peseta de 1869',                               '🪙', 'monedas', 1, 'casco',   8,  1),
+  ('fichacasino', 'Ficha del viejo casino',                       '🎰', 'monedas', 1, 'casco',   8,  2),
+  ('realplata',   'Real de plata',                                '🪙', 'monedas', 1, 'ribera',  8,  3),
+  ('tokenmetro',  'Ficha de metro sin estrenar',                  '🎟', 'monedas', 2, 'tuneles', 25, 4),
+  ('romana',      'Moneda romana',                                '🏛', 'monedas', 2, 'ribera',  25, 5),
+  ('doblon',      'Doblón de oro',                                '💰', 'monedas', 3, 'faro',    80, 6),
+  ('pluma',       'Pluma de búho real',                           '🪶', 'natural', 1, 'bosque',  8,  1),
+  ('trebol',      'Trébol de cuatro hojas',                       '🍀', 'natural', 1, 'bosque',  8,  2),
+  ('caracola',    'Caracola gigante',                             '🐚', 'natural', 1, 'ribera',  8,  3),
+  ('geoda',       'Geoda de cuarzo',                              '💎', 'natural', 2, 'bosque',  25, 4),
+  ('amonites',    'Fósil de amonites',                            '🐌', 'natural', 2, 'faro',    25, 5),
+  ('ambar',       'Ámbar con un insecto dentro',                  '🦋', 'natural', 3, 'bosque',  80, 6),
+  ('engranaje',   'Engranaje de bronce',                          '⚙', 'industria', 1, 'poligono', 8,  1),
+  ('bombilla',    'Bombilla de filamento',                        '💡', 'industria', 1, 'poligono', 8,  2),
+  ('placa',       'Placa de la Fundición Central',                '🏷', 'industria', 1, 'poligono', 8,  3),
+  ('manometro',   'Manómetro de caldera',                         '⏱', 'industria', 2, 'poligono', 25, 4),
+  ('valvula',     'Válvula de radio',                             '📻', 'industria', 2, 'tuneles',  25, 5),
+  ('plano',       'Plano de una locomotora',                      '📐', 'industria', 3, 'tuneles',  80, 6),
+  ('llave',       'Llave oxidada sin cerradura',                  '🗝', 'subsuelo', 1, 'tuneles',  8,  1),
+  ('billete1931', 'Billete de metro de 1931',                     '🎫', 'subsuelo', 1, 'tuneles',  8,  2),
+  ('azulejo',     'Azulejo de una estación fantasma',             '🧱', 'subsuelo', 1, 'casco',    8,  3),
+  ('farol',       'Farol de minero',                              '🏮', 'subsuelo', 2, 'tuneles',  25, 4),
+  ('cartel',      'Cartel esmaltado «Andén 2»',                   '🪧', 'subsuelo', 2, 'poligono', 25, 5),
+  ('mapatuneles', 'Mapa secreto de los túneles',                  '🗺', 'subsuelo', 3, 'tuneles',  80, 6),
+  ('botella',     'Botella con un mensaje',                       '🍾', 'mar', 1, 'ribera', 8,  1),
+  ('ancla',       'Ancla en miniatura',                           '⚓', 'mar', 1, 'faro',   8,  2),
+  ('nudo',        'Tabla de nudos marineros',                     '🪢', 'mar', 1, 'faro',   8,  3),
+  ('brujula',     'Brújula de latón',                             '🧭', 'mar', 2, 'faro',   25, 4),
+  ('catalejo',    'Catalejo de capitán',                          '🔭', 'mar', 2, 'ribera', 25, 5),
+  ('bitacora',    'Cuaderno de bitácora',                         '📓', 'mar', 3, 'faro',   80, 6),
+  ('sirena',      'La Sirena de bronce',                          '🧜', 'unicos', 4, 'ribera',   0, 1),
+  ('acta',        'Acta fundacional de la ciudad',                '📜', 'unicos', 4, 'casco',    0, 2),
+  ('motor',       'Prototipo del primer motor',                   '🛞', 'unicos', 4, 'poligono', 0, 3),
+  ('meteorito',   'Meteorito de las afueras',                     '☄', 'unicos', 4, 'bosque',   0, 4),
+  ('maestra',     'Llave maestra de la ciudad',                   '🔑', 'unicos', 4, 'tuneles',  0, 5),
+  ('farero',      'Diario del último farero',                     '📔', 'unicos', 4, 'faro',     0, 6)
+on conflict (id) do update set
+  nombre = excluded.nombre, icono = excluded.icono, coleccion = excluded.coleccion, rareza = excluded.rareza,
+  lugar = excluded.lugar, valor = excluded.valor, orden = excluded.orden;
 
 insert into public.prendas (id, ranura, nombre, precio) values
   ('gorra',     'gorro', 'Gorra',              40),
@@ -1898,6 +2012,154 @@ begin
     on conflict (votante) do update set barrio = excluded.barrio, candidato = excluded.candidato, creado = now();
 end $$;
 
+-- ---------- Exploración ----------
+-- Salir de expedición: cuesta energía y tarda un rato real. Mientras tanto el
+-- personaje sigue pudiendo hacer su vida; al volver hay que recoger el botín.
+create or replace function public.explorar(p_lugar text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  l public.lugares;
+begin
+  perform privado.libre(j);
+  if j.explora_lugar is not null then
+    raise exception 'Ya tienes una expedición en marcha: recoge antes lo que has encontrado.';
+  end if;
+  select * into l from public.lugares where id = p_lugar;
+  if not found then raise exception 'Ese lugar no existe.'; end if;
+  if privado.nivel(j.xp) < l.nivel then raise exception 'Para explorar % necesitas nivel %.', l.nombre, l.nivel; end if;
+  if j.energia < l.energia then raise exception 'Estás sin fuerzas: esta expedición pide % de energía.', l.energia; end if;
+  update public.jugadores
+     set energia = energia - l.energia, explora_lugar = l.id,
+         explora_fin = now() + l.minutos * interval '1 minute'
+   where id = j.id;
+end $$;
+
+-- Volver de la expedición y repartir el botín:
+--  · siempre algo de dinero y experiencia;
+--  · a veces minerales o piezas para la industria;
+--  · uno o dos objetos de colección de ese lugar (62 % común, 28 % raro, 10 % épico);
+--  · un 4 % de dar con la pieza única del lugar, si nadie en la ciudad la tiene.
+-- Completar una colección da su premio en dinero y 60 de experiencia.
+create or replace function public.volver()
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j        public.jugadores := privado.jugador_actual();
+  l        public.lugares;
+  h        public.hallazgos;
+  c        public.colecciones;
+  v_mon    int;
+  v_xp     int;
+  v_art    text;
+  v_n      int;
+  v_r      float;
+  v_nuevo  boolean;
+  v_arts   jsonb := '[]'::jsonb;
+  v_halls  jsonb := '[]'::jsonb;
+  v_cols   jsonb := '[]'::jsonb;
+  v_premio int := 0;
+  v_botin  jsonb;
+begin
+  if j.explora_lugar is null then raise exception 'No tienes ninguna expedición en marcha.'; end if;
+  if j.explora_fin > now() then
+    raise exception 'Tu personaje aún no ha vuelto: le quedan % min.',
+      ceil(extract(epoch from (j.explora_fin - now())) / 60);
+  end if;
+  select * into l from public.lugares where id = j.explora_lugar;
+  if not found then
+    update public.jugadores set explora_lugar = null, explora_fin = null where id = j.id;
+    return '{}'::jsonb;
+  end if;
+
+  v_mon := l.min_oro + floor(random() * (l.max_oro - l.min_oro + 1))::int;
+  v_xp  := 4 + l.minutos / 6;
+
+  -- Minerales y piezas
+  if random() < 0.45 then
+    v_art := case when l.nivel >= 2 and random() < 0.35 then 'pieza' else 'mineral' end;
+    select a.id into v_art from public.articulos a where a.tipo = v_art order by random() limit 1;
+    if v_art is not null then
+      v_n := 1 + (random() < 0.3)::int;
+      perform privado.dar(j.id, v_art, v_n);
+      v_arts := v_arts || jsonb_build_object('id', v_art, 'n', v_n);
+    end if;
+  end if;
+
+  -- Objetos de colección
+  for i in 1 .. 1 + (random() < 0.35)::int loop
+    v_r := random();
+    select * into h from public.hallazgos x
+     where x.lugar = l.id and x.rareza <= case when v_r < 0.62 then 1 when v_r < 0.90 then 2 else 3 end
+     order by x.rareza desc, random() limit 1;
+    if found then
+      v_nuevo := not exists (select 1 from public.hallados where jugador = j.id and hallazgo = h.id);
+      insert into public.hallados (jugador, hallazgo) values (j.id, h.id)
+        on conflict (jugador, hallazgo) do update set cantidad = public.hallados.cantidad + 1;
+      v_halls := v_halls || jsonb_build_object('id', h.id, 'nuevo', v_nuevo);
+    end if;
+  end loop;
+
+  -- La pieza única del lugar
+  if random() < 0.04 then
+    select * into h from public.hallazgos x
+     where x.lugar = l.id and x.rareza = 4
+       and not exists (select 1 from public.hallados y where y.hallazgo = x.id)
+     limit 1 for update;
+    if found then
+      insert into public.hallados (jugador, hallazgo) values (j.id, h.id);
+      v_halls := v_halls || jsonb_build_object('id', h.id, 'nuevo', true);
+      v_xp := v_xp + 100;
+      insert into public.registro (barrio, texto) values (j.barrio,
+        '👑 ¡' || j.nombre || ' encuentra «' || h.nombre || '» en ' || l.nombre || '! Solo hay una en toda la ciudad.');
+    end if;
+  end if;
+
+  -- Colecciones recién completadas
+  for c in select * from public.colecciones k
+            where k.premio > 0 and k.id <> all (j.completas)
+              and not exists (select 1 from public.hallazgos x
+                               where x.coleccion = k.id
+                                 and not exists (select 1 from public.hallados y where y.jugador = j.id and y.hallazgo = x.id))
+  loop
+    v_premio := v_premio + c.premio;
+    v_xp := v_xp + 60;
+    v_cols := v_cols || to_jsonb(c.id);
+    j.completas := j.completas || c.id;
+    insert into public.registro (barrio, texto) values (j.barrio,
+      '🏆 ' || j.nombre || ' completa la colección «' || c.nombre || '».');
+  end loop;
+
+  v_botin := jsonb_build_object('lugar', l.id, 'dinero', v_mon, 'premio', v_premio, 'xp', v_xp,
+    'articulos', v_arts, 'hallazgos', v_halls, 'colecciones', v_cols);
+  update public.jugadores
+     set dinero = dinero + v_mon + v_premio, xp = xp + v_xp, completas = j.completas,
+         explora_lugar = null, explora_fin = null, botin = v_botin
+   where id = j.id;
+  return v_botin;
+end $$;
+
+-- Vender a un anticuario todos los objetos repetidos (se conserva uno de cada)
+create or replace function public.vender_repetidos()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  v_total int;
+begin
+  select coalesce(sum((y.cantidad - 1) * x.valor), 0)::int into v_total
+    from public.hallados y join public.hallazgos x on x.id = y.hallazgo
+   where y.jugador = j.id and y.cantidad > 1;
+  if v_total <= 0 then raise exception 'No tienes objetos repetidos que vender.'; end if;
+  update public.hallados set cantidad = 1 where jugador = j.id and cantidad > 1;
+  update public.jugadores set dinero = dinero + v_total where id = j.id;
+  return v_total;
+end $$;
+
 -- Solo los jugadores con sesión iniciada pueden ejecutar las acciones
 do $$
 declare f text;
@@ -1913,7 +2175,8 @@ begin
     'poner_venta(text, int, int)', 'retirar_venta(text)', 'comprar_articulo(uuid, text)',
     'delinquir(text)', 'fianza()', 'abogado()',
     'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()', 'premio_anuncio()',
-    'presentarse(text)', 'retirar_candidatura()', 'votar(uuid)'
+    'presentarse(text)', 'retirar_candidatura()', 'votar(uuid)',
+    'explorar(text)', 'volver()', 'vender_repetidos()'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1927,7 +2190,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
-                                'inventario', 'anuncios', 'candidatos', 'votos'] loop
+                                'inventario', 'anuncios', 'candidatos', 'votos', 'hallados'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;

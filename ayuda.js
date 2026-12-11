@@ -199,6 +199,21 @@ function htmlAyuda() {
       ['¿Qué pasa si nadie se presenta o nadie vota?', `<p>El alcalde continúa. La excepción: si el alcalde lleva <strong>más de 7 días sin entrar al juego</strong>, en el siguiente recuento le releva automáticamente el vecino activo de más nivel, para que ningún barrio se quede abandonado.</p>`],
       ['¿Puedo dejar de ser alcalde o echar a uno?', `<p>Se le echa en las urnas: preséntate (o apoya a otro candidato) y consigue más votos que él. Un alcalde no puede dimitir ni mudarse mientras lo sea; deja el cargo cuando pierde unas elecciones, y entonces vuelve a ser un vecino más. Si te mudas de barrio pierdes tu candidatura y tu voto.</p>`],
     ]],
+    ['🧭', 'Explorar y coleccionar', [
+      ['¿Cómo mando a mi personaje a explorar?', `<p>En <strong>Mi vida › Explorar</strong> eliges un lugar. La expedición gasta energía al salir y tarda un rato real; mientras tanto puedes seguir trabajando, comprando o lo que quieras. Solo puede haber una expedición a la vez. Cuando vuelve, pulsa <strong>Abrir la mochila</strong> para recoger lo encontrado (no caduca: te espera aunque cierres el juego).</p>`],
+      ['¿Qué lugares hay?', tabla(['Lugar', 'Tarda', 'Energía', 'Nivel', 'Monedas'],
+        (ciudad.lugares || []).map((l) => [`${l.icono} ${esc(l.nombre)}`, `${l.minutos} min`, l.energia, l.nivel, `${l.min_oro}–${l.max_oro} ¤`]))
+        + '<p>En la cárcel no se puede salir de expedición.</p>'],
+      ['¿Qué puedo encontrar?', lista([
+        'Siempre <strong>monedas</strong> y algo de <strong>experiencia</strong> (más cuanto más larga es la expedición).',
+        'Casi la mitad de las veces, <strong>minerales o piezas</strong> (hierro, cobre, acero, chips…) que van a tu inventario y sirven para fabricar o vender.',
+        'Uno o dos <strong>objetos de colección</strong> propios de ese lugar: periódicos antiguos, monedas, fósiles, maquinaria… 62 % comunes, 28 % raros y 10 % épicos.',
+        'Con un 4 % de suerte, la <strong>pieza única</strong> del lugar, si nadie la tiene todavía.'])],
+      ['¿Qué son las colecciones?', `<p>Los objetos se agrupan en colecciones de seis. Cada una reparte sus piezas por varios lugares, así que hay que explorar distintos sitios. Al completar una cobras su premio (una sola vez) y 60 de experiencia, y sale en las noticias del barrio.</p>${tabla(['Colección', 'Objetos', 'Premio'],
+        (ciudad.colecciones || []).map((c) => [`${c.icono} ${esc(c.nombre)}`, (ciudad.hallazgos || []).filter((h) => h.coleccion === c.id).length, c.premio ? d(c.premio) : '—']))}`],
+      ['¿Qué son las piezas únicas?', `<p>Hay una en cada lugar y <strong>solo existe un ejemplar en toda la ciudad</strong>: se la queda quien la encuentra primero, da 100 de experiencia extra y todos ven quién la tiene. No se pueden vender ni perder.</p>`],
+      ['¿Qué hago con los repetidos?', `<p>El anticuario (botón «Vender repetidos» del álbum) te los compra todos de golpe y te deja uno de cada: ${d(8)} los comunes, ${d(25)} los raros y ${d(80)} los épicos.</p>`],
+    ]],
     ['🎉', 'Eventos, ranking y vida social', [
       ['¿Qué son los eventos del día?', `<p>Cada día (cambia a la 1:00 o 2:00 de la madrugada, hora peninsular) un barrio distinto tiene un evento. Se anuncia arriba del mapa.</p>${tablaEventos}`],
       ['¿Cómo se calcula el ranking?', lista([

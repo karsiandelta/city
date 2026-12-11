@@ -67,6 +67,17 @@ const accionesExtra = {
     const g = GOLPES[d.tipo];
     avisar(r >= 0 ? `Golpe limpio: +${dinero(r)}.` : `🚔 ¡Te han pillado! Multa de ${dinero(-r)} y ${g.carcel} minutos de cárcel.`);
   },
+  async explorar(_, d) {
+    await rpc('explorar', { p_lugar: d.id });
+    const l = ciudad.lugares.find((x) => x.id === d.id);
+    avisar(`Tu personaje sale hacia ${l ? l.nombre : 'la expedición'}. Volverá en ${l ? l.minutos : '?'} min.`);
+  },
+  async volver() {
+    const b = await rpc('volver');
+    const n = (b.hallazgos || []).filter((h) => h.nuevo).length;
+    avisar(`De vuelta: +${dinero((b.dinero || 0) + (b.premio || 0))}${n ? ` y ${n} ${n === 1 ? 'objeto nuevo' : 'objetos nuevos'} para tu colección` : ''}.`);
+  },
+  async venderRepetidos() { const c = await rpc('vender_repetidos'); avisar(`El anticuario te da ${dinero(c)} por los repetidos.`); },
   async fianza() { const c = await rpc('fianza'); avisar(`Fianza pagada (${dinero(c)}): estás en la calle.`); },
   async abogado() { await rpc('abogado'); avisar('El abogado ha limpiado 10 puntos de tu fama criminal.'); },
 
@@ -262,6 +273,92 @@ function htmlAvatar(j) {
 }
 
 // ---------- Industria ----------
+// ---------- Explorar: expediciones y álbum de colecciones ----------
+const RAREZAS = { 1: 'Común', 2: 'Raro', 3: 'Épico', 4: 'Único' };
+
+function htmlBotin(b) {
+  if (!b || !b.lugar) return '';
+  const l = ciudad.lugares.find((x) => x.id === b.lugar);
+  const cosas = [
+    `<li><span class="b-icono">¤</span> ${dinero(b.dinero || 0)} en monedas sueltas</li>`,
+    `<li><span class="b-icono">★</span> +${b.xp || 0} de experiencia</li>`,
+    ...(b.articulos || []).map((a) => { const x = articuloPorId(a.id); return `<li><span class="b-icono">${ICONO_ARTICULO[a.id] || '📦'}</span> ${a.n} × ${esc(x ? x.nombre : a.id)} <small>(al inventario)</small></li>`; }),
+    ...(b.hallazgos || []).map((h) => {
+      const x = ciudad.hallazgos.find((y) => y.id === h.id);
+      return x ? `<li class="r${x.rareza}"><span class="b-icono">${x.icono}</span> ${esc(x.nombre)} <small>${RAREZAS[x.rareza]}${h.nuevo ? ' · ¡nuevo!' : ' · repetido'}</small></li>` : '';
+    }),
+    ...(b.colecciones || []).map((id) => { const c = ciudad.colecciones.find((y) => y.id === id); return c ? `<li class="r3"><span class="b-icono">🏆</span> ¡Colección «${esc(c.nombre)}» completa! +${dinero(c.premio)}</li>` : ''; }),
+  ];
+  return `<section class="tarjeta botin"><h3>Última expedición${l ? `: ${esc(l.nombre)}` : ''}</h3><ul>${cosas.join('')}</ul></section>`;
+}
+
+function htmlExplorar(j) {
+  const mios = ciudad.hallados.filter((h) => h.jugador === j.id);
+  const tengoDe = (id) => { const f = mios.find((h) => h.hallazgo === id); return f ? f.cantidad : 0; };
+  const lugarDe = (id) => ciudad.lugares.find((l) => l.id === id);
+  const fuera = j.explora_lugar ? lugarDe(j.explora_lugar) : null;
+  const haVuelto = fuera && new Date(j.explora_fin) <= new Date();
+  const preso = minutosCarcel(j) > 0;
+
+  const estado = !fuera ? '' : `<section class="tarjeta expedicion ${haVuelto ? 'lista' : ''}">
+      <span class="exp-icono">${fuera.icono}</span>
+      <div><h3>${haVuelto ? `Ha vuelto de ${esc(fuera.nombre)}` : `Explorando ${esc(fuera.nombre)}`}</h3>
+        <p class="nota">${haVuelto ? 'Trae la mochila llena: mira qué ha encontrado.' : `Vuelve en <strong id="cuenta-explora">${quedan(j.explora_fin)}</strong>. Mientras tanto puedes seguir con tu vida.`}</p></div>
+      ${haVuelto ? '<button data-accion="volver">Abrir la mochila</button>' : ''}
+    </section>`;
+
+  const tarjetaLugar = (l) => {
+    const falta = nivel(j) < l.nivel ? `Nivel ${l.nivel}` : j.energia < l.energia ? 'Sin energía' : '';
+    const cosas = ciudad.hallazgos.filter((h) => h.lugar === l.id && h.rareza < 4);
+    const vistos = cosas.filter((h) => tengoDe(h.id)).length;
+    const unica = ciudad.hallazgos.find((h) => h.lugar === l.id && h.rareza === 4);
+    const dueno = unica && ciudad.hallados.find((h) => h.hallazgo === unica.id);
+    const duenoNombre = dueno && (ciudad.jugadores.find((x) => x.id === dueno.jugador) || {}).nombre;
+    return `<article class="tarjeta lugar${nivel(j) < l.nivel ? ' cerrado' : ''}">
+      <div class="lugar-cab"><span class="exp-icono">${l.icono}</span>
+        <div><h3>${esc(l.nombre)}</h3><p class="nota">${esc(l.detalle)}</p></div></div>
+      <p class="lugar-datos"><span>⏱ ${l.minutos} min</span><span>⚡ ${l.energia}</span><span>¤ ${l.min_oro}–${l.max_oro}</span><span>Nv ${l.nivel}</span></p>
+      <p class="nota">Descubierto: ${vistos}/${cosas.length} objetos${unica ? ` · Pieza única: ${dueno ? (dueno.jugador === j.id ? '<strong>la tienes tú</strong>' : `la tiene ${esc(duenoNombre || 'otro vecino')}`) : 'sin encontrar'}` : ''}</p>
+      <button data-accion="explorar" data-id="${l.id}" ${fuera || falta || preso ? 'disabled' : ''}>${fuera ? 'Ya hay una expedición' : preso ? 'En la cárcel' : falta || 'Explorar'}</button>
+    </article>`;
+  };
+
+  const repetidos = mios.reduce((s, h) => { const x = ciudad.hallazgos.find((y) => y.id === h.hallazgo); return s + (h.cantidad - 1) * (x ? x.valor : 0); }, 0);
+  const album = ciudad.colecciones.map((c) => {
+    const piezas = ciudad.hallazgos.filter((h) => h.coleccion === c.id);
+    const n = piezas.filter((h) => tengoDe(h.id)).length;
+    const completa = (j.completas || []).includes(c.id);
+    return `<section class="tarjeta coleccion${completa ? ' completa' : ''}">
+      <div class="elec-cab"><h3>${c.icono} ${esc(c.nombre)}</h3>
+        <span class="chip">${n}/${piezas.length}${c.premio ? ` · ${completa ? 'premio cobrado' : `premio ${dinero(c.premio)}`}` : ''}</span></div>
+      ${c.id === 'unicos' ? '<p class="nota">De cada una solo existe un ejemplar en toda la ciudad: es de quien la encuentra primero.</p>' : ''}
+      <ul class="piezas">${piezas.map((h) => {
+        const k = tengoDe(h.id);
+        const l = lugarDe(h.lugar);
+        const otro = !k && h.rareza === 4 && ciudad.hallados.find((y) => y.hallazgo === h.id);
+        const otroNombre = otro && (ciudad.jugadores.find((x) => x.id === otro.jugador) || {}).nombre;
+        return `<li class="pieza r${h.rareza}${k ? '' : ' falta'}">
+          <span class="pieza-icono">${k ? h.icono : '?'}</span>
+          <span class="pieza-texto"><strong>${k ? esc(h.nombre) : '???'}</strong>
+            <small>${RAREZAS[h.rareza]} · ${l ? esc(l.nombre) : ''}${k > 1 ? ` · ×${k}` : ''}${otro ? ` · la tiene ${esc(otroNombre || 'otro vecino')}` : ''}</small></span>
+        </li>`;
+      }).join('')}</ul>
+    </section>`;
+  }).join('');
+
+  const total = ciudad.hallazgos.length;
+  return `
+    <p class="nota">Manda a tu personaje de expedición: gasta energía, tarda un rato real y vuelve con monedas, piezas para la industria y objetos de colección. Solo puede haber una expedición a la vez.</p>
+    ${estado}
+    ${haVuelto ? '' : htmlBotin(j.botin)}
+    <h3 class="titulo-seccion">🧭 Lugares</h3>
+    <div class="rejilla">${ciudad.lugares.map(tarjetaLugar).join('')}</div>
+    <h3 class="titulo-seccion">📚 Tu álbum <small>${mios.length}/${total}</small></h3>
+    ${repetidos > 0 ? `<p class="fila"><span class="nota">Tienes objetos repetidos: el anticuario te los compra (te quedas uno de cada).</span>
+      <button data-accion="venderRepetidos" class="plano">Vender repetidos (${dinero(repetidos)})</button></p>` : ''}
+    ${album}`;
+}
+
 function htmlInventario(j) {
   const mio = ciudad.inventario.filter((i) => i.jugador === j.id && i.cantidad > 0)
     .map((i) => ({ i, a: articuloPorId(i.articulo) })).filter((x) => x.a).sort((x, y) => x.a.orden - y.a.orden);
@@ -406,7 +503,7 @@ function htmlVida() {
   const b = barrioPorId(j.barrio);
   const secciones = sinV4
     ? [['resumen', 'Resumen'], ['banco', 'Banco']]
-    : [['resumen', 'Resumen'], ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
+    : [['resumen', 'Resumen'], ...(sinV8 ? [] : [['explorar', 'Explorar']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
   const seccion = secciones.some(([c]) => c === vista.seccion) ? vista.seccion : 'resumen';
   return `
     <section class="ficha">
@@ -420,7 +517,8 @@ function htmlVida() {
     <div class="segmentos" role="tablist">
       ${secciones.map(([clave, texto]) => `<button data-accion="seccion" data-seccion="${clave}" class="${seccion === clave ? 'activa' : ''}" role="tab" aria-selected="${seccion === clave}">${texto}</button>`).join('')}
     </div>
-    ${seccion === 'avatar' ? htmlAvatar(j)
+    ${seccion === 'explorar' ? htmlExplorar(j)
+      : seccion === 'avatar' ? htmlAvatar(j)
       : seccion === 'industria' ? htmlIndustria(j, b)
       : seccion === 'crimen' ? htmlCrimen(j, b)
       : seccion === 'banco' ? htmlBanco(j)

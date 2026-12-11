@@ -242,6 +242,15 @@ const Solo = (() => {
       return suya ? elige([`Luego me paso por «${suya.nombre}» a ver qué tienes.`, `En «${suya.nombre}» compré el otro día. Si no subes precios, vuelvo.`])
         : elige(['Si alguien abre una tienda con buenos precios, yo compro.', 'Aquí hace falta de todo: helados, pizzas, libros…']);
     }
+    if (/explor|expedici|colecci|[áa]lbum|objeto|pieza [úu]nica|tesoro/.test(t)) {
+      const mio = await uno(`select count(*)::int as n from public.hallados where jugador = $1`, [j.id]);
+      const libre = await uno(`select l.nombre from public.hallazgos h join public.lugares l on l.id = h.lugar
+        where h.rareza = 4 and not exists (select 1 from public.hallados y where y.hallazgo = h.id) order by random() limit 1`);
+      return elige([
+        mio.n ? `Llevo ${mio.n} objetos en el álbum. Me faltan los difíciles.` : 'Yo aún no he salido a explorar. ¿Merece la pena?',
+        libre ? `Dicen que en ${libre.nombre} hay una pieza única que nadie ha encontrado todavía.` : 'Las piezas únicas ya tienen todas dueño, por lo que cuentan.',
+        'Los túneles del metro viejo dan lo mejor, pero hay que tener nivel.']);
+    }
     if (/elecci|vot[oaeá]|candidat|urna|campa[ñn]a/.test(t)) {
       const c = await todos(`select x.nombre, c.jugador from public.candidatos c join public.jugadores x on x.id = c.jugador where c.barrio = $1`, [j.barrio]);
       if (!c.length) return elige(['Aún no se ha presentado nadie. ¿Te animas tú?', 'Sin candidatos no hay elecciones que valgan: sigue el alcalde.']);
@@ -460,6 +469,26 @@ const Solo = (() => {
     return true;
   }
 
+  // Exploración: los vecinos también salen de expedición, vuelven con sus
+  // hallazgos (y a veces presumen) y venden los repetidos
+  async function explora(id, j) {
+    if (j.explora_lugar) {
+      if (new Date(j.explora_fin) > new Date()) return false;
+      let botin = null;
+      try { botin = await accion(id, 'volver'); } catch (e) { anota('volver', e); return false; }
+      const nuevos = ((botin && botin.hallazgos) || []).filter((h) => h.nuevo).map((h) => h.id);
+      if (nuevos.length && Math.random() < 0.35) {
+        const h = await uno(`select h.nombre, h.rareza, l.nombre as lugar from public.hallazgos h join public.lugares l on l.id = h.lugar where h.id = $1`, [nuevos[nuevos.length - 1]]);
+        if (h) await di(id, h.rareza >= 3 ? `¡Mirad lo que he encontrado en ${h.lugar}: ${h.nombre}!`
+          : elige([`He vuelto de ${h.lugar} con esto: ${h.nombre}.`, `Para la colección: ${h.nombre}. No está mal el paseo.`]));
+      }
+      if (Math.random() < 0.3) await intenta(id, 'vender_repetidos');
+      return true;
+    }
+    const l = await uno(`select id from public.lugares where nivel <= $1 and energia <= $2 order by random() limit 1`, [j.nivel, j.energia - 15]);
+    return !!l && intenta(id, 'explorar', { p_lugar: l.id });
+  }
+
   // Política: los vecinos con casa votan según cómo les va con el alcalde
   // (impuestos y ánimo) y algunos se animan a presentarse
   const LEMAS = {
@@ -572,6 +601,7 @@ const Solo = (() => {
       compras: 0.8, estudiar: 0.5, gimnasio: j.forma < 20 ? 0.25 : 0, tienda: 0.5, industria: 0.5, golpe: 0,
       rasca: 0.12, banco: 0.3, caprichos: 0.25, mejorar: 0.2, gobernar: j.alcalde ? 1.6 : 0,
       politica: j.casa ? 0.3 : 0,
+      explora: j.explora_lugar ? 1.2 : 0.45,
     };
     if (c === 'currante') peso.trabajar *= 1.5;
     if (c === 'comerciante') { peso.tienda *= 5; peso.compras *= 1.3; }
@@ -601,6 +631,7 @@ const Solo = (() => {
       mejorar: () => buscaTrabajo(id, j, true),
       gobernar: () => gobernar(id, j),
       politica: () => politica(id, j),
+      explora: () => explora(id, j),
     }[plan])();
     if (!hecho && plan !== 'trabajar' && plan !== 'charlar') await intenta(id, 'trabajar');
   }
@@ -638,6 +669,7 @@ const Solo = (() => {
   // Para las pruebas: hace pasar n rondas seguidas y devuelve los errores inesperados
   async function simular(n, op) {
     if (op && op.recuento) await db.exec(`update public.barrios set eleccion_fin = now()`);   // para probar las elecciones
+    if (op && op.regreso) await db.exec(`update public.jugadores set explora_fin = now() where explora_fin is not null`);   // y las expediciones
     for (let i = 0; i < n; i++) await ronda(3, op);
     alCambiar();
     return raros.slice();

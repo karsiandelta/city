@@ -91,6 +91,7 @@ let usuario = null;                              // cuenta con sesión iniciada 
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+let sinV8 = false;                               // falta la exploración (versión 8)
 let sinV7 = false;                               // faltan las elecciones (versión 7)
 let sinV4 = false;                               // faltan industria, crimen y avatares (versión 4)
 let dbVieja = false;                             // falta ejecutar la última versión de schema.sql
@@ -222,7 +223,14 @@ async function cargar() {
   const v7 = await Promise.all(['candidatos', 'votos'].map((t) => sb.from(t).select('*')));
   sinV7 = v7.some((r) => r.error);
   const [candidatos, votos] = v7.map((r) => (sinV7 ? [] : r.data));
-  ciudad = { candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
+  // La exploración llegó en la versión 8
+  const v8 = await Promise.all([
+    sb.from('lugares').select('*').order('orden'), sb.from('colecciones').select('*').order('orden'),
+    sb.from('hallazgos').select('*').order('orden'), sb.from('hallados').select('*'),
+  ]);
+  sinV8 = v8.some((r) => r.error);
+  const [lugares, colecciones, hallazgos, hallados] = v8.map((r) => (sinV8 ? [] : r.data));
+  ciudad = { lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
 }
@@ -1196,12 +1204,19 @@ document.addEventListener('submit', (ev) => {
 
   // La energía sube sola: refrescar la cabecera de vez en cuando
   let estabaPreso = false;
+  let estabaFuera = false;
   setInterval(() => {
     $('#estado-jugador').innerHTML = htmlCabecera(); $('#medidores').innerHTML = htmlMedidores();
     const j = yo();
     const preso = !!(j && j.carcel_hasta && new Date(j.carcel_hasta) > new Date());
     if (estabaPreso && !preso && !ocupado) pintar();
     estabaPreso = preso;
+    // La expedición avanza: mover la cuenta atrás y avisar cuando el personaje vuelve
+    const fuera = !!(j && j.explora_fin && new Date(j.explora_fin) > new Date());
+    const cuenta = $('#cuenta-explora');
+    if (cuenta && fuera) cuenta.textContent = quedan(j.explora_fin);
+    if (estabaFuera && !fuera && j && j.explora_lugar) { avisar('Tu personaje ha vuelto de explorar: recoge lo que ha encontrado en Mi vida › Explorar.'); if (!ocupado) pintar(); }
+    estabaFuera = fuera;
   }, 5000);
 
   // El mapa cambia de forma entre móvil y pantalla ancha

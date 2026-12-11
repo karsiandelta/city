@@ -542,3 +542,40 @@ a { color: var(--albero); }
 .nueva-clave { max-width: 420px; margin: 24px auto; display: grid; gap: 10px; }
 .candidato .aspirante { min-width: 0; }
 .candidato .chip.tu-voto, .candidato button { justify-self: end; white-space: nowrap; }
+
+/* ---------- Explorar ---------- */
+.exp-icono { font-size: 1.9rem; line-height: 1; flex: none; }
+.expedicion { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-color: var(--boton-borde); margin-bottom: 12px; }
+.expedicion > div { flex: 1 1 200px; min-width: 0; }
+.expedicion h3 { margin: 0 0 2px; }
+.expedicion .nota { margin: 0; }
+.expedicion.lista { border-color: var(--acento); }
+.botin { margin-bottom: 12px; }
+.botin ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.botin li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.botin small { color: var(--suave); }
+.b-icono { width: 1.5em; text-align: center; flex: none; color: var(--acento); }
+.lugar { display: flex; flex-direction: column; gap: 8px; }
+.lugar > * { margin: 0; }
+.lugar.cerrado { opacity: .6; }
+.lugar-cab { display: flex; gap: 10px; align-items: flex-start; }
+.lugar-cab h3 { margin: 0 0 2px; }
+.lugar-cab .nota { margin: 0; }
+.lugar-datos { display: flex; flex-wrap: wrap; gap: 6px; font-variant-numeric: tabular-nums; }
+.lugar-datos span { padding: 2px 8px; background: var(--hundido); border: 1px solid var(--borde); border-radius: 999px; font-size: .88em; white-space: nowrap; }
+.lugar button { margin-top: auto; }
+.titulo-seccion small { color: var(--suave); font-weight: 500; letter-spacing: 0; }
+.coleccion { margin-bottom: 10px; }
+.coleccion.completa { border-color: var(--olivo); }
+.piezas { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.pieza { display: flex; align-items: center; gap: 10px; padding: 7px 10px; background: var(--hundido); border: 1px solid var(--borde); border-left-width: 3px; border-radius: var(--radio); min-width: 0; }
+.pieza-icono { font-size: 1.4rem; width: 1.5em; text-align: center; flex: none; }
+.pieza-texto { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.pieza-texto strong { overflow-wrap: anywhere; font-weight: 600; }
+.pieza-texto small { color: var(--suave); }
+.pieza.falta { border-style: dashed; color: var(--suave); }
+.pieza.falta .pieza-icono { opacity: .5; }
+.pieza.r2, .botin li.r2 small { border-left-color: #5b9bd5; }
+.pieza.r3 { border-left-color: #b07cd8; }
+.pieza.r4 { border-left-color: var(--acento); }
+.botin li.r3, .botin li.r4 { color: var(--acento); }
