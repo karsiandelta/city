@@ -78,6 +78,22 @@ const accionesExtra = {
     avisar(`De vuelta: +${dinero((b.dinero || 0) + (b.premio || 0))}${n ? ` y ${n} ${n === 1 ? 'objeto nuevo' : 'objetos nuevos'} para tu colección` : ''}.`);
   },
   async venderRepetidos() { const c = await rpc('vender_repetidos'); avisar(`El anticuario te da ${dinero(c)} por los repetidos.`); },
+  async entrenar(_, d) {
+    const n = await rpc('entrenar', { p_atributo: d.id });
+    avisar(`Entrenamiento hecho: +${n} de ${ATRIBUTOS[d.id].nombre.toLowerCase()}.`);
+  },
+  async atacar(_, d) {
+    const r = await rpc('atacar', { p_objetivo: d.id, p_modo: d.modo });
+    ultimoCombate = r;
+    avisar(r.gana === true ? `Has ganado a ${r.rival} en ${r.asaltos} asaltos.${r.botin ? ` Le quitas ${dinero(r.botin)}.` : ''}${r.recompensa ? ` Cobras ${dinero(r.recompensa)} de recompensa.` : ''}`
+      : r.gana === false ? `${r.rival} te ha tumbado en ${r.asaltos} asaltos: ${r.minutos} min de hospital.`
+      : `Tablas tras ${r.asaltos} asaltos: ninguno cae.`);
+  },
+  async curarse() { const c = await rpc('curarse'); avisar(`Alta pagada (${dinero(c)}): estás en la calle.`); },
+  async recompensa(form) {
+    await rpc('poner_recompensa', { p_nombre: form.nombre.value, p_cantidad: entero(form.cantidad.value) });
+    avisar('Recompensa publicada. Ahora, a esperar.');
+  },
   async fianza() { const c = await rpc('fianza'); avisar(`Fianza pagada (${dinero(c)}): estás en la calle.`); },
   async abogado() { await rpc('abogado'); avisar('El abogado ha limpiado 10 puntos de tu fama criminal.'); },
 
@@ -359,6 +375,96 @@ function htmlExplorar(j) {
     ${album}`;
 }
 
+// ---------- Combate: atributos, peleas, hospital y recompensas ----------
+const ATRIBUTOS = {
+  fuerza: { icono: '💪', nombre: 'Fuerza', para: 'Cuánto daño haces' },
+  defensa: { icono: '🛡', nombre: 'Defensa', para: 'Cuánto daño aguantas' },
+  velocidad: { icono: '⚡', nombre: 'Velocidad', para: 'Acertar tus golpes' },
+  destreza: { icono: '🎯', nombre: 'Destreza', para: 'Esquivar los del rival' },
+};
+const MODOS_ATAQUE = { paliza: 'Paliza', atraco: 'Atracar', hospital: 'Hospitalizar' };
+let ultimoCombate = null;
+const minutosHospital = (j) => (j && j.hospital_hasta ? Math.max(0, Math.ceil((new Date(j.hospital_hasta).getTime() - Date.now()) / 60000)) : 0);
+const minutosEscudo = (j) => (j && j.escudo_hasta ? Math.max(0, Math.ceil((new Date(j.escudo_hasta).getTime() - Date.now()) / 60000)) : 0);
+const poder = (x) => (x.fuerza || 10) + (x.defensa || 10) + (x.velocidad || 10) + (x.destreza || 10);
+
+function htmlHospital(j) {
+  const min = minutosHospital(j);
+  if (!min) return '';
+  const coste = 10 + 5 * min;
+  return `<p class="evento carcel"><span class="evento-icono">🏥</span>
+    <span><strong>Estás en el hospital: te quedan ${min} min</strong><br>No puedes trabajar, entrenar, explorar ni pelear.</span>
+    <button data-accion="curarse" ${j.dinero < coste ? 'disabled' : ''}>Pagar el alta <small>${dinero(coste)}</small></button></p>`;
+}
+
+function htmlCombate(j, b) {
+  const hayGim = hayEdificio(b, 'gimnasio');
+  const fuera = minutosCarcel(j) > 0 || minutosHospital(j) > 0;
+  const nombreDe = (id) => (ciudad.jugadores.find((x) => x.id === id) || {}).nombre || 'alguien';
+  const precio = (id) => ciudad.recompensas.filter((r) => r.objetivo === id).reduce((s, r) => s + r.cantidad, 0);
+
+  const atributos = Object.entries(ATRIBUTOS).map(([id, a]) => `<article class="tarjeta atributo">
+      <span class="atr-icono">${a.icono}</span>
+      <div><h3>${a.nombre}</h3><p class="nota">${a.para}</p></div>
+      <strong class="atr-valor">${j[id] || 10}</strong>
+      <button data-accion="entrenar" data-id="${id}" class="plano" ${!hayGim || fuera || j.energia < 10 ? 'disabled' : ''}>Entrenar <small>⚡10</small></button>
+    </article>`).join('');
+
+  const rivales = ciudad.jugadores.filter((x) => x.id !== j.id && nivel(x) >= 3)
+    .sort((x, y) => precio(y.id) - precio(x.id) || (x.barrio === j.barrio ? -1 : 0) - (y.barrio === j.barrio ? -1 : 0) || poder(x) - poder(y)).slice(0, 40);
+  const fila = (x) => {
+    const hosp = minutosHospital(x), esc2 = minutosEscudo(x), preso = minutosCarcel(x);
+    const estado = hosp ? `En el hospital ${hosp} min` : preso ? 'En la cárcel' : esc2 ? `Protegido ${esc2} min` : '';
+    const rel = poder(x) / poder(j);
+    const pinta = rel > 1.4 ? 'Muy peligroso' : rel > 1.1 ? 'Más fuerte que tú' : rel > 0.9 ? 'Parejo' : rel > 0.6 ? 'Más flojo que tú' : 'Presa fácil';
+    const rec = precio(x.id);
+    const no = fuera || !!estado || nivel(j) < 3 || j.energia < 25;
+    return `<li class="rival">
+      <div class="rival-quien"><strong>${esc(x.nombre)}</strong> <span class="nota">Nv ${nivel(x)} · ${esc(barrioPorId(x.barrio).nombre)}</span>
+        <small>${estado || pinta}${rec ? ` · <span class="precio-cabeza">recompensa ${dinero(rec)}</span>` : ''} · ${x.victorias || 0}V/${x.derrotas || 0}D</small></div>
+      <div class="rival-botones">${Object.entries(MODOS_ATAQUE).map(([m, t]) => `<button data-accion="atacar" data-id="${x.id}" data-modo="${m}" class="plano" ${no ? 'disabled' : ''}>${t}</button>`).join('')}</div>
+    </li>`;
+  };
+
+  const mias = ciudad.combates.filter((c) => c.atacante === j.id || c.defensor === j.id).slice(0, 8);
+  const parte = (c) => {
+    const ataco = c.atacante === j.id;
+    const gane = c.gana === null ? null : c.gana === ataco;
+    return `<li class="${gane === null ? '' : gane ? 'gano' : 'pierdo'}">${ataco ? `Atacaste a <strong>${esc(nombreDe(c.defensor))}</strong>` : `<strong>${esc(nombreDe(c.atacante))}</strong> te atacó`}
+      (${MODOS_ATAQUE[c.modo] ? MODOS_ATAQUE[c.modo].toLowerCase() : c.modo}) · ${gane === null ? 'tablas' : gane ? 'ganaste' : 'perdiste'} en ${c.asaltos} asaltos${c.botin ? ` · ${ataco === (c.gana === true) ? '+' : '−'}${dinero(c.botin)}` : ''}</li>`;
+  };
+  const u = ultimoCombate;
+
+  return `
+    <p class="nota">Entrena en el gimnasio, mide a tus rivales y decide si merece la pena. El dinero del banco está a salvo de los atracos; el que llevas encima, no.</p>
+    <section class="tarjeta marcador"><div class="datos-fila">
+      <div><dt>Victorias</dt><dd>${j.victorias || 0}</dd></div><div><dt>Derrotas</dt><dd>${j.derrotas || 0}</dd></div>
+      <div><dt>Poder total</dt><dd>${poder(j)}</dd></div><div><dt>Vida en pelea</dt><dd>${100 + 10 * nivel(j)}</dd></div>
+      <div><dt>Precio por tu cabeza</dt><dd>${dinero(precio(j.id))}</dd></div></div>
+      ${minutosEscudo(j) ? `<p class="nota">🛡 Te han atacado hace poco: nadie puede volver a hacerlo en ${minutosEscudo(j)} min.</p>` : ''}
+    </section>
+    ${u ? `<section class="tarjeta botin"><h3>Última pelea: ${u.gana === true ? 'victoria' : u.gana === false ? 'derrota' : 'tablas'} contra ${esc(u.rival)}</h3>
+      <ul><li>${u.asaltos} asaltos · te quedó ${u.vida} de vida · al rival, ${u.vida_rival}</li>
+      ${u.botin ? `<li class="r3">Botín del atraco: ${dinero(u.botin)}</li>` : ''}${u.recompensa ? `<li class="r3">Recompensa cobrada: ${dinero(u.recompensa)}</li>` : ''}</ul></section>` : ''}
+    <h3 class="titulo-seccion">🏋 Gimnasio</h3>
+    ${hayGim ? '<p class="nota">Cada sesión gasta 10 de energía y sube el atributo de 1 a 4 puntos: cuanto más feliz estás, más rinde.</p>'
+      : `<p class="nota vacio">Tu barrio no tiene gimnasio. ${b.alcalde === j.id ? 'Constrúyelo en la zona comercial del barrio.' : 'Pídele al alcalde que construya uno.'}</p>`}
+    <div class="rejilla atributos">${atributos}</div>
+    <h3 class="titulo-seccion">🥊 Rivales</h3>
+    ${nivel(j) < 3 ? '<p class="nota vacio">Las peleas se abren a nivel 3. Hasta entonces nadie puede atacarte a ti tampoco.</p>' : `
+      <p class="nota">Atacar gasta 25 de energía. <strong>Paliza</strong>: 10 min de hospital para el rival y más experiencia. <strong>Atracar</strong>: le quitas del 5 al 15 % de lo que lleve encima. <strong>Hospitalizar</strong>: 30 min fuera de juego. Si pierdes, 15 min de hospital para ti.</p>
+      ${rivales.length ? `<ul class="rivales">${rivales.map(fila).join('')}</ul>` : '<p class="nota vacio">Todavía no hay vecinos de nivel 3 a los que retar.</p>'}`}
+    <h3 class="titulo-seccion">💰 Recompensas</h3>
+    <form data-form="recompensa" class="fila">
+      <label>Vecino <input name="nombre" required maxlength="24" placeholder="Nombre exacto"></label>
+      <label>Recompensa (50–5000 ¤) <input name="cantidad" type="number" min="50" max="5000" value="100" required></label>
+      <button>Poner precio a su cabeza</button>
+    </form>
+    <p class="nota">La cobra el primero que le gane una pelea. Nadie sabrá que la pusiste tú.</p>
+    <h3 class="titulo-seccion">📋 Tus últimas peleas</h3>
+    ${mias.length ? `<ul class="partes">${mias.map(parte).join('')}</ul>` : '<p class="nota vacio">Aún no te has peleado con nadie.</p>'}`;
+}
+
 function htmlInventario(j) {
   const mio = ciudad.inventario.filter((i) => i.jugador === j.id && i.cantidad > 0)
     .map((i) => ({ i, a: articuloPorId(i.articulo) })).filter((x) => x.a).sort((x, y) => x.a.orden - y.a.orden);
@@ -503,7 +609,7 @@ function htmlVida() {
   const b = barrioPorId(j.barrio);
   const secciones = sinV4
     ? [['resumen', 'Resumen'], ['banco', 'Banco']]
-    : [['resumen', 'Resumen'], ...(sinV8 ? [] : [['explorar', 'Explorar']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
+    : [['resumen', 'Resumen'], ...(sinV8 ? [] : [['explorar', 'Explorar']]), ...(sinV9 ? [] : [['combate', 'Combate']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
   const seccion = secciones.some(([c]) => c === vista.seccion) ? vista.seccion : 'resumen';
   return `
     <section class="ficha">
@@ -518,6 +624,7 @@ function htmlVida() {
       ${secciones.map(([clave, texto]) => `<button data-accion="seccion" data-seccion="${clave}" class="${seccion === clave ? 'activa' : ''}" role="tab" aria-selected="${seccion === clave}">${texto}</button>`).join('')}
     </div>
     ${seccion === 'explorar' ? htmlExplorar(j)
+      : seccion === 'combate' ? htmlCombate(j, b)
       : seccion === 'avatar' ? htmlAvatar(j)
       : seccion === 'industria' ? htmlIndustria(j, b)
       : seccion === 'crimen' ? htmlCrimen(j, b)

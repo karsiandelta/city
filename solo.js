@@ -242,6 +242,13 @@ const Solo = (() => {
       return suya ? elige([`Luego me paso por «${suya.nombre}» a ver qué tienes.`, `En «${suya.nombre}» compré el otro día. Si no subes precios, vuelvo.`])
         : elige(['Si alguien abre una tienda con buenos precios, yo compro.', 'Aquí hace falta de todo: helados, pizzas, libros…']);
     }
+    if (/pele|atac|atrac|paliza|hospital|recompensa|gimnasio|entren/.test(t)) {
+      const top = await uno(`select nombre, victorias from public.jugadores where victorias > 0 order by victorias desc limit 1`);
+      return elige([
+        top ? `Cuidado con ${top.nombre}: lleva ${top.victorias} peleas ganadas.` : 'Aquí de momento nadie se ha pegado con nadie. Que dure.',
+        'Yo meto el dinero en el banco: lo que llevas encima te lo pueden atracar.',
+        j.fuerza + j.defensa + j.velocidad + j.destreza > 60 ? 'Llevo unas semanas de gimnasio. Tú verás si me buscas.' : 'Tendría que ir más al gimnasio, la verdad.']);
+    }
     if (/explor|expedici|colecci|[áa]lbum|objeto|pieza [úu]nica|tesoro/.test(t)) {
       const mio = await uno(`select count(*)::int as n from public.hallados where jugador = $1`, [j.id]);
       const libre = await uno(`select l.nombre from public.hallazgos h join public.lugares l on l.id = h.lugar
@@ -469,6 +476,37 @@ const Solo = (() => {
     return true;
   }
 
+  // Combate: casi todos entrenan algo; los pendencieros buscan pelea con
+  // quien ven más flojo o con quien tiene precio por su cabeza
+  const poder = (x) => x.fuerza + x.defensa + x.velocidad + x.destreza;
+  async function entrena(id, j) {
+    const flojo = ['fuerza', 'defensa', 'velocidad', 'destreza'].sort((a, b) => j[a] - j[b])[Math.random() < 0.6 ? 0 : azar(4)];
+    return intenta(id, 'entrenar', { p_atributo: flojo });
+  }
+  async function pelea(id, j) {
+    if (j.nivel < 3 || j.energia < 40) return false;
+    const rivales = await todos(`select x.id, x.nombre, x.dinero, x.fuerza, x.defensa, x.velocidad, x.destreza,
+        coalesce((select sum(cantidad) from public.recompensas r where r.objetivo = x.id), 0)::int as precio
+      from public.jugadores x
+      where x.id <> $1 and x.xp >= 200 and (x.hospital_hasta is null or x.hospital_hasta < now())
+        and (x.carcel_hasta is null or x.carcel_hasta < now()) and (x.escudo_hasta is null or x.escudo_hasta < now())
+      order by random() limit 6`, [id]);
+    const presa = rivales.filter((x) => poder(x) < poder(j) * (x.precio ? 1.25 : 1.05)).sort((a, b) => b.precio - a.precio || poder(a) - poder(b))[0];
+    if (!presa) return false;
+    let r = null;
+    try { r = await accion(id, 'atacar', { p_objetivo: presa.id, p_modo: presa.dinero > 150 ? 'atraco' : elige(['paliza', 'paliza', 'hospital']) }); }
+    catch (e) { anota('atacar', e); return false; }
+    if (r && Math.random() < 0.4) {
+      await di(id, r.gana === true ? elige([`${presa.nombre}, nada personal.`, `Que alguien lleve a ${presa.nombre} al hospital.`, 'Hoy no era su día.'])
+        : r.gana === false ? elige(['Vale, me he pasado de listo…', `${presa.nombre} pega más de lo que parece.`]) : 'Lo dejamos en tablas. Por hoy.');
+    }
+    return true;
+  }
+  async function alta(id, j) {
+    if (j.dinero > 200 && Math.random() < 0.3) return intenta(id, 'curarse');
+    return false;
+  }
+
   // Exploración: los vecinos también salen de expedición, vuelven con sus
   // hallazgos (y a veces presumen) y venden los repetidos
   async function explora(id, j) {
@@ -569,6 +607,7 @@ const Solo = (() => {
     const c = j.caracter;
     const f = op.sinHorario ? elige(['manana', 'mediodia', 'tarde', 'velada']) : fase(j.desfase);
 
+    if (j.hospital_hasta && new Date(j.hospital_hasta) > new Date()) { await alta(id, j); return; }
     if (j.preso) {
       if (j.dinero > 150 && Math.random() < 0.4 && await intenta(id, 'fianza') && !op.callado) await di(id, 'He pagado la fianza. Ya estoy fuera, no preguntéis.');
       return;
@@ -602,12 +641,15 @@ const Solo = (() => {
       rasca: 0.12, banco: 0.3, caprichos: 0.25, mejorar: 0.2, gobernar: j.alcalde ? 1.6 : 0,
       politica: j.casa ? 0.3 : 0,
       explora: j.explora_lugar ? 1.2 : 0.45,
+      entrena: 0.3, pelea: 0.04,
     };
     if (c === 'currante') peso.trabajar *= 1.5;
     if (c === 'comerciante') { peso.tienda *= 5; peso.compras *= 1.3; }
     if (c === 'estudioso') peso.estudiar *= 5;
     if (c === 'fiestero') { peso.ocio *= 2.5; peso.charlar *= 2; peso.trabajar *= 0.7; }
     if (c === 'industrial') peso.industria *= 6;
+    if (c === 'pillo') { peso.pelea = 0.5; peso.entrena *= 2; }
+    if (c === 'fiestero') peso.pelea = 0.15;
     if (c === 'pillo') { peso.golpe = j.nivel >= 4 ? 1.5 : 0; peso.rasca *= 4; peso.estudiar *= 2; }
     if (await uno(`select 1 as x from public.tiendas where dueno = $1`, [id])) peso.tienda *= 3;
     if (c === 'ahorrador') { peso.banco *= 4; peso.caprichos *= 0.3; peso.ocio *= 0.6; }
@@ -632,6 +674,8 @@ const Solo = (() => {
       gobernar: () => gobernar(id, j),
       politica: () => politica(id, j),
       explora: () => explora(id, j),
+      entrena: () => entrena(id, j),
+      pelea: () => pelea(id, j),
     }[plan])();
     if (!hecho && plan !== 'trabajar' && plan !== 'charlar') await intenta(id, 'trabajar');
   }

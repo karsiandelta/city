@@ -579,3 +579,26 @@ a { color: var(--albero); }
 .pieza.r3 { border-left-color: #b07cd8; }
 .pieza.r4 { border-left-color: var(--acento); }
 .botin li.r3, .botin li.r4 { color: var(--acento); }
+
+/* ---------- Combate ---------- */
+.marcador { margin-bottom: 12px; }
+.datos-fila { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; }
+.datos-fila dt { color: var(--suave); font-size: .8em; text-transform: uppercase; letter-spacing: .06em; }
+.datos-fila dd { margin: 0; font-weight: 700; font-size: 1.25em; font-variant-numeric: tabular-nums; }
+.atributos { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.atributo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+.atributo h3, .atributo .nota { margin: 0; }
+.atr-icono { font-size: 1.6rem; }
+.atr-valor { font-size: 1.5rem; font-variant-numeric: tabular-nums; color: var(--acento); }
+.atributo button { grid-column: 1 / -1; }
+.rivales, .partes { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.rival { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+  padding: 8px 10px; background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); }
+.rival-quien { min-width: 0; flex: 1 1 200px; }
+.rival-quien small { display: block; color: var(--suave); }
+.precio-cabeza { color: var(--acento); }
+.rival-botones { display: flex; flex-wrap: wrap; gap: 6px; }
+.rival-botones button { padding: 6px 10px; font-size: .9em; }
+.partes li { padding: 7px 10px; background: var(--hundido); border: 1px solid var(--borde); border-left: 3px solid var(--boton-borde); border-radius: var(--radio); }
+.partes li.gano { border-left-color: var(--olivo); }
+.partes li.pierdo { border-left-color: var(--geranio); }

@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 8: exploración y coleccionables).
+-- Ciudad de Barrios: base de datos completa (versión 9: combate, hospital y recompensas).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -241,6 +241,34 @@ alter table public.jugadores add column if not exists explora_fin timestamptz;
 alter table public.jugadores add column if not exists botin jsonb;
 alter table public.jugadores add column if not exists completas text[] not null default '{}';
 
+-- Combate (versión 9): atributos que se entrenan, peleas entre vecinos,
+-- hospital y recompensas por cabeza.
+alter table public.jugadores add column if not exists fuerza    int not null default 10;
+alter table public.jugadores add column if not exists defensa   int not null default 10;
+alter table public.jugadores add column if not exists velocidad int not null default 10;
+alter table public.jugadores add column if not exists destreza  int not null default 10;
+alter table public.jugadores add column if not exists hospital_hasta timestamptz;
+alter table public.jugadores add column if not exists escudo_hasta   timestamptz;
+alter table public.jugadores add column if not exists victorias int not null default 0;
+alter table public.jugadores add column if not exists derrotas  int not null default 0;
+create table if not exists public.combates (
+  id       bigint generated always as identity primary key,
+  atacante uuid not null references public.jugadores (id) on delete cascade,
+  defensor uuid not null references public.jugadores (id) on delete cascade,
+  modo     text not null,
+  gana     boolean,            -- true: gana el atacante; false: el defensor; null: tablas
+  asaltos  int  not null default 0,
+  botin    int  not null default 0,
+  creado   timestamptz not null default now()
+);
+create table if not exists public.recompensas (
+  id       bigint generated always as identity primary key,
+  objetivo uuid not null references public.jugadores (id) on delete cascade,
+  autor    uuid references public.jugadores (id) on delete set null,
+  cantidad int  not null check (cantidad > 0),
+  creado   timestamptz not null default now()
+);
+
 -- =====================================================================
 -- Permisos: todo el mundo puede LEER la ciudad; nadie puede escribir
 -- directamente en las tablas. Los cambios solo se hacen con las
@@ -251,7 +279,7 @@ declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'productos', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
                                 'articulos', 'inventario', 'anuncios', 'prendas', 'candidatos', 'votos',
-                                'lugares', 'colecciones', 'hallazgos', 'hallados'] loop
+                                'lugares', 'colecciones', 'hallazgos', 'hallados', 'combates', 'recompensas'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -560,6 +588,10 @@ begin
   if j.carcel_hasta is not null and j.carcel_hasta > now() then
     raise exception 'Estás en la cárcel: te quedan % min. Espera o paga la fianza.',
       ceil(extract(epoch from (j.carcel_hasta - now())) / 60);
+  end if;
+  if j.hospital_hasta is not null and j.hospital_hasta > now() then
+    raise exception 'Estás en el hospital: te quedan % min. Espera o paga el alta.',
+      ceil(extract(epoch from (j.hospital_hasta - now())) / 60);
   end if;
 end $$;
 
@@ -2160,6 +2192,164 @@ begin
   return v_total;
 end $$;
 
+-- ---------- Combate ----------
+-- Entrenar un atributo en el gimnasio del barrio: 10 de energía. Se progresa
+-- más cuanto más contento estás.
+create or replace function public.entrenar(p_atributo text)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j     public.jugadores := privado.jugador_actual();
+  v_sube int;
+begin
+  perform privado.libre(j);
+  if p_atributo not in ('fuerza', 'defensa', 'velocidad', 'destreza') then raise exception 'Ese atributo no existe.'; end if;
+  if not exists (select 1 from public.edificios where barrio = j.barrio and tipo = 'gimnasio') then
+    raise exception 'Tu barrio no tiene gimnasio: el alcalde puede construir uno.';
+  end if;
+  if j.energia < 10 then raise exception 'Estás sin fuerzas: entrenar pide 10 de energía.'; end if;
+  v_sube := 1 + floor(random() * 2)::int + j.felicidad / 34;
+  update public.jugadores
+     set energia = energia - 10, xp = xp + 2,
+         fuerza    = fuerza    + case when p_atributo = 'fuerza'    then v_sube else 0 end,
+         defensa   = defensa   + case when p_atributo = 'defensa'   then v_sube else 0 end,
+         velocidad = velocidad + case when p_atributo = 'velocidad' then v_sube else 0 end,
+         destreza  = destreza  + case when p_atributo = 'destreza'  then v_sube else 0 end
+   where id = j.id;
+  return v_sube;
+end $$;
+
+-- Atacar a otro vecino (nivel 3 los dos, 25 de energía). La pelea se resuelve
+-- por asaltos: la velocidad del que pega contra la destreza del que esquiva
+-- decide si acierta; la fuerza contra la defensa, cuánto daño hace.
+--  · 'paliza':   el rival pasa 10 min en el hospital y tú ganas experiencia.
+--  · 'atraco':   le quitas entre el 5 y el 15 % del dinero que lleve encima
+--                (el del banco está a salvo); 5 min de hospital.
+--  · 'hospital': lo mandas 30 min al hospital.
+-- Si pierdes, el que acaba 15 min en el hospital eres tú. Quien recibe un
+-- ataque queda protegido una hora. Si ganas, cobras las recompensas que
+-- hubiera por su cabeza.
+create or replace function public.atacar(p_objetivo uuid, p_modo text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j        public.jugadores := privado.jugador_actual();
+  o        public.jugadores;
+  v_va     int;
+  v_vo     int;
+  v_pa     float;
+  v_po     float;
+  v_asalto int := 0;
+  v_gana   boolean;
+  v_botin  int := 0;
+  v_rec    int := 0;
+  v_min    int := 0;
+begin
+  perform privado.libre(j);
+  if p_modo not in ('paliza', 'atraco', 'hospital') then raise exception 'Esa forma de atacar no existe.'; end if;
+  if p_objetivo = j.id then raise exception 'No puedes atacarte a ti mismo.'; end if;
+  if privado.nivel(j.xp) < 3 then raise exception 'Para pelear necesitas nivel 3.'; end if;
+  if j.energia < 25 then raise exception 'Estás sin fuerzas: atacar pide 25 de energía.'; end if;
+  select * into o from public.jugadores where id = p_objetivo for update;
+  if not found then raise exception 'Ese vecino no existe.'; end if;
+  if privado.nivel(o.xp) < 3 then raise exception '% es nuevo en la ciudad: no se puede atacar a nadie por debajo del nivel 3.', o.nombre; end if;
+  if o.hospital_hasta is not null and o.hospital_hasta > now() then raise exception '% ya está en el hospital.', o.nombre; end if;
+  if o.carcel_hasta is not null and o.carcel_hasta > now() then raise exception '% está en la cárcel: ahí no llegas.', o.nombre; end if;
+  if o.escudo_hasta is not null and o.escudo_hasta > now() then
+    raise exception '% ha sido atacado hace poco y está protegido % min más.', o.nombre,
+      ceil(extract(epoch from (o.escudo_hasta - now())) / 60);
+  end if;
+
+  v_va := 100 + 10 * privado.nivel(j.xp);
+  v_vo := 100 + 10 * privado.nivel(o.xp);
+  v_pa := least(0.85, greatest(0.2, j.velocidad::float / (j.velocidad + o.destreza)));
+  v_po := least(0.85, greatest(0.2, o.velocidad::float / (o.velocidad + j.destreza)));
+  while v_asalto < 30 and v_va > 0 and v_vo > 0 loop
+    v_asalto := v_asalto + 1;
+    if random() < v_pa then
+      v_vo := v_vo - greatest(1, round((10 + random() * 14) * 2 * j.fuerza / (j.fuerza + o.defensa))::int);
+    end if;
+    if v_vo > 0 and random() < v_po then
+      v_va := v_va - greatest(1, round((10 + random() * 14) * 2 * o.fuerza / (o.fuerza + j.defensa))::int);
+    end if;
+  end loop;
+  v_gana := case when v_vo <= 0 then true when v_va <= 0 then false else null end;
+
+  update public.jugadores set energia = energia - 25 where id = j.id;
+  if v_gana then
+    v_min := case p_modo when 'paliza' then 10 when 'atraco' then 5 else 30 end;
+    if p_modo = 'atraco' then
+      v_botin := least(2000, (o.dinero * (5 + floor(random() * 11)) / 100)::int);
+    end if;
+    select coalesce(sum(cantidad), 0)::int into v_rec from public.recompensas where objetivo = o.id;
+    delete from public.recompensas where objetivo = o.id;
+    update public.jugadores
+       set dinero = dinero - v_botin, derrotas = derrotas + 1,
+           hospital_hasta = now() + v_min * interval '1 minute',
+           escudo_hasta = now() + interval '60 minutes'
+     where id = o.id;
+    update public.jugadores
+       set dinero = dinero + v_botin + v_rec, victorias = victorias + 1,
+           xp = xp + case p_modo when 'paliza' then 15 else 8 end,
+           fama = least(100, fama + case when p_modo = 'atraco' then 3 else 0 end)
+     where id = j.id;
+    insert into public.registro (barrio, texto) values (o.barrio,
+      '🥊 ' || j.nombre || case p_modo when 'atraco' then ' atraca a ' else ' manda al hospital a ' end || o.nombre
+      || case when v_rec > 0 then ' y cobra ' || v_rec || ' ¤ de recompensa.' else '.' end);
+  elsif v_gana = false then
+    v_min := 15;
+    update public.jugadores set derrotas = derrotas + 1, hospital_hasta = now() + interval '15 minutes' where id = j.id;
+    update public.jugadores set victorias = victorias + 1, xp = xp + 10, escudo_hasta = now() + interval '60 minutes' where id = o.id;
+    insert into public.registro (barrio, texto) values (o.barrio,
+      '🥊 ' || j.nombre || ' ataca a ' || o.nombre || ' y acaba en el hospital.');
+  else
+    update public.jugadores set escudo_hasta = now() + interval '60 minutes' where id = o.id;
+  end if;
+  insert into public.combates (atacante, defensor, modo, gana, asaltos, botin)
+    values (j.id, o.id, p_modo, v_gana, v_asalto, v_botin + v_rec);
+  return jsonb_build_object('gana', v_gana, 'asaltos', v_asalto, 'botin', v_botin, 'recompensa', v_rec,
+    'minutos', v_min, 'rival', o.nombre, 'vida', greatest(v_va, 0), 'vida_rival', greatest(v_vo, 0));
+end $$;
+
+-- Pagar el alta del hospital: 10 ¤ más 5 ¤ por minuto que falte
+create or replace function public.curarse()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  v_coste int;
+begin
+  if j.hospital_hasta is null or j.hospital_hasta <= now() then raise exception 'No estás en el hospital.'; end if;
+  v_coste := 10 + 5 * ceil(extract(epoch from (j.hospital_hasta - now())) / 60)::int;
+  if j.dinero < v_coste then raise exception 'El alta cuesta % ¤ y no te llega.', v_coste; end if;
+  update public.jugadores set dinero = dinero - v_coste, hospital_hasta = null where id = j.id;
+  update public.barrios set fondos = fondos + v_coste / 2 where id = j.barrio;
+  return v_coste;
+end $$;
+
+-- Ofrecer una recompensa por la cabeza de otro vecino: la cobra quien le gane una pelea
+create or replace function public.poner_recompensa(p_nombre text, p_cantidad int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  o public.jugadores;
+begin
+  if p_cantidad is null or p_cantidad < 50 or p_cantidad > 5000 then raise exception 'La recompensa tiene que estar entre 50 y 5000 ¤.'; end if;
+  select * into o from public.jugadores where lower(nombre) = lower(btrim(p_nombre));
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if o.id = j.id then raise exception 'No puedes ponerte precio a ti mismo.'; end if;
+  if j.dinero < p_cantidad then raise exception 'No llevas tanto dinero encima.'; end if;
+  update public.jugadores set dinero = dinero - p_cantidad where id = j.id;
+  insert into public.recompensas (objetivo, autor, cantidad) values (o.id, j.id, p_cantidad);
+  insert into public.registro (barrio, texto) values (o.barrio,
+    '💰 Alguien ofrece ' || p_cantidad || ' ¤ de recompensa por ' || o.nombre || '.');
+end $$;
+
 -- Solo los jugadores con sesión iniciada pueden ejecutar las acciones
 do $$
 declare f text;
@@ -2176,7 +2366,8 @@ begin
     'delinquir(text)', 'fianza()', 'abogado()',
     'comprar_prenda(text)', 'vestir(jsonb)', 'reformar()', 'premio_anuncio()',
     'presentarse(text)', 'retirar_candidatura()', 'votar(uuid)',
-    'explorar(text)', 'volver()', 'vender_repetidos()'
+    'explorar(text)', 'volver()', 'vender_repetidos()',
+    'entrenar(text)', 'atacar(uuid, text)', 'curarse()', 'poner_recompensa(text, int)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -2190,7 +2381,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
-                                'inventario', 'anuncios', 'candidatos', 'votos', 'hallados'] loop
+                                'inventario', 'anuncios', 'candidatos', 'votos', 'hallados', 'combates', 'recompensas'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;

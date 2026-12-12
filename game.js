@@ -91,6 +91,7 @@ let usuario = null;                              // cuenta con sesión iniciada 
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+let sinV9 = false;                               // falta el combate (versión 9)
 let sinV8 = false;                               // falta la exploración (versión 8)
 let sinV7 = false;                               // faltan las elecciones (versión 7)
 let sinV4 = false;                               // faltan industria, crimen y avatares (versión 4)
@@ -230,7 +231,13 @@ async function cargar() {
   ]);
   sinV8 = v8.some((r) => r.error);
   const [lugares, colecciones, hallazgos, hallados] = v8.map((r) => (sinV8 ? [] : r.data));
-  ciudad = { lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
+  // El combate llegó en la versión 9
+  const v9 = await Promise.all([
+    sb.from('combates').select('*').order('id', { ascending: false }).limit(80), sb.from('recompensas').select('*'),
+  ]);
+  sinV9 = v9.some((r) => r.error);
+  const [combates, recompensas] = v9.map((r) => (sinV9 ? [] : r.data));
+  ciudad = { combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
 }
@@ -1093,7 +1100,7 @@ function pintar() {
     const b = vista.pagina === 'barrio' ? barrioPorId(vista.barrio) : null;
     html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>`
       : sinV4 ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : sinV7 ? `<p class="evento"><span class="evento-icono">🗳</span><span><strong>Hay novedades por activar</strong><br>Las elecciones a la alcaldía aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
-      + htmlCarcel(j) + (
+      + htmlCarcel(j) + htmlHospital(j) + (
       b ? htmlBarrio(b)
       : vista.pagina === 'vida' ? htmlVida()
       : vista.pagina === 'tiendas' ? htmlTiendas()
@@ -1208,7 +1215,7 @@ document.addEventListener('submit', (ev) => {
   setInterval(() => {
     $('#estado-jugador').innerHTML = htmlCabecera(); $('#medidores').innerHTML = htmlMedidores();
     const j = yo();
-    const preso = !!(j && j.carcel_hasta && new Date(j.carcel_hasta) > new Date());
+    const preso = !!(j && ((j.carcel_hasta && new Date(j.carcel_hasta) > new Date()) || (j.hospital_hasta && new Date(j.hospital_hasta) > new Date())));
     if (estabaPreso && !preso && !ocupado) pintar();
     estabaPreso = preso;
     // La expedición avanza: mover la cuenta atrás y avisar cuando el personaje vuelve

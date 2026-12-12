@@ -199,6 +199,23 @@ function htmlAyuda() {
       ['¿Qué pasa si nadie se presenta o nadie vota?', `<p>El alcalde continúa. La excepción: si el alcalde lleva <strong>más de 7 días sin entrar al juego</strong>, en el siguiente recuento le releva automáticamente el vecino activo de más nivel, para que ningún barrio se quede abandonado.</p>`],
       ['¿Puedo dejar de ser alcalde o echar a uno?', `<p>Se le echa en las urnas: preséntate (o apoya a otro candidato) y consigue más votos que él. Un alcalde no puede dimitir ni mudarse mientras lo sea; deja el cargo cuando pierde unas elecciones, y entonces vuelve a ser un vecino más. Si te mudas de barrio pierdes tu candidatura y tu voto.</p>`],
     ]],
+    ['🥊', 'Combate, hospital y recompensas', [
+      ['¿Cómo funcionan los atributos de combate?', `<p>Tienes cuatro y todos empiezan en 10. Se entrenan en <strong>Mi vida › Combate</strong> si tu barrio tiene gimnasio: cada sesión gasta 10 de energía y sube el atributo de 1 a 4 puntos (más cuanto más feliz estás).</p>${tabla(['Atributo', 'Para qué sirve'], [
+        ['💪 Fuerza', 'El daño de tus golpes.'], ['🛡 Defensa', 'Reduce el daño que recibes.'],
+        ['⚡ Velocidad', 'Probabilidad de acertar.'], ['🎯 Destreza', 'Probabilidad de esquivar.']])}`],
+      ['¿Cómo ataco a otro vecino?', `<p>Desde la lista de rivales de Mi vida › Combate. Los dos tenéis que ser de <strong>nivel 3 o más</strong> y atacar gasta 25 de energía. La pelea se resuelve sola, por asaltos: tu velocidad contra su destreza decide si aciertas, y tu fuerza contra su defensa cuánto daño haces. Cada uno tiene 100 de vida más 10 por nivel. Si tras 30 asaltos nadie cae, son tablas.</p>${tabla(['Ataque', 'Si ganas'], [
+        ['Paliza', 'El rival pasa 10 min en el hospital y tú ganas 15 de experiencia.'],
+        ['Atracar', 'Le quitas del 5 al 15 % del dinero que lleve encima (máximo 2000 ¤), 5 min de hospital para él y +3 de fama criminal para ti.'],
+        ['Hospitalizar', 'El rival pasa 30 min en el hospital.']])}<p>Si pierdes, quien pasa 15 min en el hospital eres tú, y el rival gana experiencia.</p>`],
+      ['¿Cómo me protejo?', lista([
+        'Por debajo del nivel 3 nadie puede atacarte.',
+        'Después de recibir un ataque quedas <strong>protegido una hora</strong>.',
+        'El dinero del <strong>banco</strong> no se puede robar: lleva encima solo lo que vayas a gastar.',
+        'Entrena defensa y destreza: los atacantes eligen presas más flojas que ellos.',
+        'En el hospital o en la cárcel nadie puede atacarte.'])],
+      ['¿Qué pasa en el hospital?', `<p>No puedes trabajar, hacer encargos, entrenar, explorar, fabricar ni pelear hasta que te den el alta. Puedes esperar o pagarla: ${d(10)} más ${d(5)} por cada minuto que falte. Sí puedes comprar, chatear, votar y gestionar tu tienda.</p>`],
+      ['¿Qué son las recompensas?', `<p>Puedes poner precio a la cabeza de cualquier vecino (de ${d(50)} a ${d(5000)}). El dinero queda en depósito y lo cobra el primero que le gane una pelea, del tipo que sea. Es anónimo, y los vecinos con recompensa aparecen los primeros en la lista de rivales.</p>`],
+    ]],
     ['🧭', 'Explorar y coleccionar', [
       ['¿Cómo mando a mi personaje a explorar?', `<p>En <strong>Mi vida › Explorar</strong> eliges un lugar. La expedición gasta energía al salir y tarda un rato real; mientras tanto puedes seguir trabajando, comprando o lo que quieras. Solo puede haber una expedición a la vez. Cuando vuelve, pulsa <strong>Abrir la mochila</strong> para recoger lo encontrado (no caduca: te espera aunque cierres el juego).</p>`],
       ['¿Qué lugares hay?', tabla(['Lugar', 'Tarda', 'Energía', 'Nivel', 'Monedas'],
