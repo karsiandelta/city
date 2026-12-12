@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 11: mejoras del vehículo, armas, premio diario y misiones).
+-- Ciudad de Barrios: base de datos completa (versión 12: invitaciones).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -396,6 +396,11 @@ alter table public.jugadores add column if not exists armadura  text;
 alter table public.jugadores add column if not exists racha     int not null default 0;
 alter table public.jugadores add column if not exists racha_dia date;
 alter table public.jugadores add column if not exists tareas    jsonb not null default '{}'::jsonb;
+
+-- Versión 12: invitaciones
+alter table public.jugadores add column if not exists invitado_por   uuid references public.jugadores (id) on delete set null;
+alter table public.jugadores add column if not exists invita_pagado  boolean not null default false;
+alter table public.jugadores add column if not exists invitados      int not null default 0;
 
 create table if not exists public.recompensas (
   id       bigint generated always as identity primary key,
@@ -1182,6 +1187,15 @@ begin
         select j.barrio, '🎓 ' || j.nombre || ' termina el curso de ' || c.nombre || '.' from public.cursos c where c.id = j.curso;
     end if;
     j.curso := null; j.curso_fin := null;
+  end if;
+
+  -- Invitaciones: cuando el invitado llega a nivel 3, quien le invitó cobra 200 ¤
+  if j.invitado_por is not null and not j.invita_pagado and privado.nivel(j.xp) >= 3 then
+    update public.jugadores set dinero = dinero + 200, invitados = invitados + 1 where id = j.invitado_por;
+    update public.jugadores set invita_pagado = true where id = j.id;
+    insert into public.registro (barrio, texto)
+      select x.barrio, '🤝 ' || x.nombre || ' cobra 200 ¤ por traer a ' || j.nombre || ' a la ciudad.'
+        from public.jugadores x where x.id = j.invitado_por;
   end if;
 
   j.medallas := privado.medallas(j);
@@ -2940,6 +2954,27 @@ begin
   end if;
 end $$;
 
+-- ---------- Invitaciones ----------
+-- Un jugador recién llegado (por debajo del nivel 3) dice quién le invitó:
+-- recibe 100 ¤ de bienvenida y, cuando llegue a nivel 3, su padrino cobra 200 ¤.
+create or replace function public.canjear_invitacion(p_nombre text)
+returns text
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  p public.jugadores;
+begin
+  if j.invitado_por is not null then raise exception 'Ya has dicho quién te invitó.'; end if;
+  if privado.nivel(j.xp) >= 3 then raise exception 'Las invitaciones son para recién llegados (por debajo del nivel 3).'; end if;
+  select * into p from public.jugadores where lower(nombre) = lower(trim(p_nombre));
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if p.id = j.id then raise exception 'No puedes invitarte a ti mismo.'; end if;
+  if p.invitado_por = j.id then raise exception 'A % le invitaste tú.', p.nombre; end if;
+  update public.jugadores set invitado_por = p.id, dinero = dinero + 100 where id = j.id;
+  return p.nombre;
+end $$;
+
 -- ---------- Premio diario y misiones ----------
 -- Una vez al día: 30 ¤ más 15 por cada día seguido (hasta 7) y 20 de energía.
 -- Cada séptimo día seguido hay paga extra de 150 ¤.
@@ -3231,7 +3266,7 @@ begin
     'viajar(text)', 'comprar_mercancia(text, int)', 'regresar()', 'vender_maleta()', 'matricularse(text)',
     'ruleta(int, text)', 'comprar_acciones(text, int)', 'vender_acciones(text, int)',
     'crear_banda(text, text)', 'unirse_banda(uuid)', 'salir_banda()', 'donar_banda(int)', 'expulsar(text)', 'declarar_guerra(uuid)',
-    'mejorar_vehiculo(text)', 'comprar_arma(text)', 'equipar(text)', 'premio_diario()', 'cobrar_mision(text)'
+    'mejorar_vehiculo(text)', 'comprar_arma(text)', 'equipar(text)', 'premio_diario()', 'cobrar_mision(text)', 'canjear_invitacion(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);

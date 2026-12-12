@@ -633,3 +633,9 @@ a { color: var(--albero); }
 .encargos li.cobrada { opacity: .6; }
 .titulo-seccion small { font-weight: 400; color: var(--tenue); }
 .lugar-datos s { opacity: .55; margin-left: 4px; }
+
+/* ---------- Invitar amigos ---------- */
+.invitar { display: grid; gap: 10px; }
+.invitar .enlace { width: 100%; font-size: .9em; }
+a.boton { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--borde); color: var(--acento); text-decoration: none; font-weight: 600; }

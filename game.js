@@ -91,6 +91,15 @@ let usuario = null;                              // cuenta con sesión iniciada 
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+// Enlace de invitación: ?inv=Nombre se recuerda hasta que se crea el personaje
+(function () {
+  try {
+    const inv = new URLSearchParams(location.search).get('inv');
+    if (inv) localStorage.setItem('invitacion', inv.slice(0, 24));
+  } catch (e) { /* sin almacenamiento */ }
+})();
+function leerInvitacion() { try { return localStorage.getItem('invitacion') || ''; } catch (e) { return ''; } }
+const URL_JUEGO = 'https://karsiandelta.github.io/city/';
 let sinV11 = false;                              // faltan mejoras del vehículo, armas, premio diario y misiones (versión 11)
 let sinV10 = false;                              // faltan viajes, bandas, estudios, bolsa y medallas (versión 10)
 let sinV9 = false;                               // falta el combate (versión 9)
@@ -316,6 +325,12 @@ const acciones = {
     const args = { p_nombre: form.nombre.value.trim() };
     if (form.barrio) args.p_barrio = Number(form.barrio.value);
     await rpc('registrar', args);
+    // Si llegó con un enlace de invitación, se canjea al crear el personaje
+    const padrino = leerInvitacion();
+    if (padrino && !SOLO) {
+      try { const n = await rpc('canjear_invitacion', { p_nombre: padrino }); setTimeout(() => avisar(`Bienvenida de parte de ${n}: +100 ¤.`), 1500); } catch (e) { /* invitación no válida: se ignora */ }
+      try { localStorage.removeItem('invitacion'); } catch (e) { /* sin almacenamiento */ }
+    }
     await cargar();
     const j = yo();
     if (!j) return;

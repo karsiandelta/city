@@ -83,6 +83,18 @@ const accionesExtra = {
     const a = ciudad.armas.find((x) => x.id === d.id);
     avisar(`Comprado: ${a ? a.nombre : 'hecho'}. Ya está en tu arsenal.`);
   },
+  async copiarInvitacion() {
+    const url = enlaceInvitacion(yo());
+    try { await navigator.clipboard.writeText(url); avisar('Enlace copiado: pégalo donde quieras.'); }
+    catch (e) { const c = document.querySelector('.invitar .enlace'); if (c) { c.focus(); c.select(); } avisar('Mantén pulsado el enlace para copiarlo.'); }
+  },
+  async compartirInvitacion() {
+    try { await navigator.share({ title: 'Ciudad de Barrios', text: textoInvitacion(), url: enlaceInvitacion(yo()) }); } catch (e) { /* cancelado */ }
+  },
+  async canjearInvitacion(form) {
+    const n = await rpc('canjear_invitacion', { p_nombre: form.nombre.value });
+    avisar(`Bienvenida de parte de ${n}: +${dinero(100)}.`);
+  },
   async equipar(_, d) { await rpc('equipar', { p_arma: d.id }); avisar('Hecho.'); },
   async premioDiario() {
     const r = await rpc('premio_diario');
@@ -238,7 +250,34 @@ function htmlResumen(j, b) {
       <p>Cada boleto cuesta ${dinero(CFG.rasca)}. Premios de 10, 40 y hasta <strong>250 ¤</strong>.</p>
       <button data-accion="rasca" ${j.dinero < CFG.rasca ? 'disabled' : ''}>Rascar un boleto</button>
     </article>`}
-    ${sinV10 ? '' : htmlMedallas(j)}`;
+    ${sinV10 ? '' : htmlMedallas(j)}
+    ${htmlInvitar(j)}`;
+}
+
+// ---------- Invitar amigos ----------
+const enlaceInvitacion = (j) => `${URL_JUEGO}?inv=${encodeURIComponent(j.nombre)}`;
+const textoInvitacion = () => 'Estoy jugando a Ciudad de Barrios: una ciudad compartida donde trabajas, comercias, votas al alcalde y montas tu banda. Entra con mi enlace y empiezas con 100 ¤ extra:';
+function htmlInvitar(j) {
+  if (SOLO || j.invitados === undefined) return '';
+  const url = enlaceInvitacion(j);
+  const msg = encodeURIComponent(`${textoInvitacion()} ${url}`);
+  const padrino = j.invitado_por && ciudad.jugadores.find((x) => x.id === j.invitado_por);
+  const traidos = ciudad.jugadores.filter((x) => x.invitado_por === j.id);
+  return `<h3 class="titulo-seccion">🤝 Invita a tus amigos</h3>
+    <section class="tarjeta invitar">
+      <p>Quien entre con tu enlace empieza con <strong>${dinero(100)}</strong> de más, y tú cobras <strong>${dinero(200)}</strong> cuando llegue a nivel 3.</p>
+      <input class="enlace" readonly value="${esc(url)}" aria-label="Tu enlace de invitación" onfocus="this.select()">
+      <div class="fila">
+        <button data-accion="copiarInvitacion">Copiar enlace</button>
+        ${navigator.share ? '<button data-accion="compartirInvitacion" class="plano">Compartir…</button>' : ''}
+        <a class="boton plano" href="https://wa.me/?text=${msg}" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="boton plano" href="https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(textoInvitacion())}" target="_blank" rel="noopener">Telegram</a>
+      </div>
+      <p class="nota">${traidos.length ? `Han entrado con tu enlace: ${traidos.slice(0, 8).map((x) => `${esc(x.nombre)}${x.invita_pagado ? ' ✓' : ` (nivel ${nivel(x)})`}`).join(', ')}${traidos.length > 8 ? ` y ${traidos.length - 8} más` : ''}. Cobrados: ${j.invitados || 0}.` : 'Todavía no ha entrado nadie con tu enlace.'}</p>
+      ${padrino ? `<p class="nota">A ti te invitó ${esc(padrino.nombre)}.</p>` : nivel(j) < 3 ? `<form data-form="canjearInvitacion" class="fila">
+        <label>¿Te invitó alguien? <input name="nombre" required maxlength="24" placeholder="Su nombre en el juego"></label>
+        <button class="plano">Canjear (+${dinero(100)})</button></form>` : ''}
+    </section>`;
 }
 
 // ---------- Premio diario y misiones ----------
