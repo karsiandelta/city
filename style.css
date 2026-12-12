@@ -602,3 +602,20 @@ a { color: var(--albero); }
 .partes li { padding: 7px 10px; background: var(--hundido); border: 1px solid var(--borde); border-left: 3px solid var(--boton-borde); border-radius: var(--radio); }
 .partes li.gano { border-left-color: var(--olivo); }
 .partes li.pierdo { border-left-color: var(--geranio); }
+
+/* ---------- Viajes, bandas, bolsa y casino ---------- */
+.lista-simple { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.lista-simple small { color: var(--suave); }
+.maleta { margin: 12px 0; }
+.chispa { display: block; width: 100%; height: 34px; margin: 4px 0; }
+.valor .precio { margin: 4px 0 0; }
+.sube { color: var(--olivo); }
+.baja { color: var(--geranio); }
+.chip.sube { border-color: var(--olivo); }
+.chip.baja { border-color: var(--geranio); }
+.ruleta { margin-bottom: 12px; }
+.bola { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; }
+.bola span { display: inline-grid; place-items: center; width: 2.4em; height: 2.4em; border-radius: 50%; color: #fff; font-variant-numeric: tabular-nums; border: 2px solid var(--boton-borde); }
+.bola.rojo span { background: #b3393f; }
+.bola.negro span { background: #111; }
+.bola.verde span { background: #2c7a52; }

@@ -91,6 +91,7 @@ let usuario = null;                              // cuenta con sesión iniciada 
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+let sinV10 = false;                              // faltan viajes, bandas, estudios, bolsa y medallas (versión 10)
 let sinV9 = false;                               // falta el combate (versión 9)
 let sinV8 = false;                               // falta la exploración (versión 8)
 let sinV7 = false;                               // faltan las elecciones (versión 7)
@@ -237,7 +238,14 @@ async function cargar() {
   ]);
   sinV9 = v9.some((r) => r.error);
   const [combates, recompensas] = v9.map((r) => (sinV9 ? [] : r.data));
-  ciudad = { combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
+  // Viajes, bandas, estudios, bolsa y medallas llegaron en la versión 10
+  const T10 = ['bandas', 'guerras', 'destinos', 'mercancias', 'maleta', 'cursos', 'valores', 'cartera', 'medallas'];
+  const v10 = await Promise.all(T10.map((t) => (['destinos', 'mercancias', 'cursos', 'valores', 'medallas'].includes(t)
+    ? sb.from(t).select('*').order('orden') : sb.from(t).select('*'))));
+  sinV10 = v10.some((r) => r.error);
+  const extra = {};
+  T10.forEach((t, i) => { extra[t] = sinV10 ? [] : v10[i].data; });
+  ciudad = { ...extra, combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
 }
@@ -313,7 +321,7 @@ const acciones = {
 
   ir(_, d) { vista = { pagina: d.pagina, barrio: d.pagina === 'barrio' && yo() ? yo().barrio : null, seccion: d.seccion || 'lugares' }; },
   verBarrio(_, d) { vista = { pagina: 'barrio', barrio: Number(d.barrio), seccion: 'lugares' }; },
-  seccion(_, d) { vista.seccion = d.seccion; },
+  seccion(_, d) { if (d.pagina) vista.pagina = d.pagina; vista.seccion = d.seccion; },
 
   alquilar: (_, d) => rpc('alquilar', { p_edificio: d.id }),
   dejarCasa: () => rpc('dejar_casa'),
@@ -1042,6 +1050,14 @@ function htmlRanking() {
         <td>${medalla(i)}</td><td>${esc(b.nombre)}</td><td>${b.alcalde ? esc(nombreDe(b.alcalde) || '—') : '—'}</td>
         <td>${vecinos(b).length}</td><td>${edificiosDe(b).length}</td><td>${p}</td></tr>`).join('')}</tbody>
     </table></div>
+    ${ciudad.bandas.length ? `
+    <h2 class="titulo-seccion">🤝 Bandas con más respeto</h2>
+    <div class="tabla-marco"><table>
+      <thead><tr><th></th><th>Banda</th><th>Jefe</th><th>Miembros</th><th>Respeto</th></tr></thead>
+      <tbody>${[...ciudad.bandas].sort((a, c) => c.respeto - a.respeto).slice(0, 10).map((k, i) => `<tr class="${j && j.banda === k.id ? 'mio' : ''}">
+        <td>${medalla(i)}</td><td>${esc(k.nombre)}</td><td>${esc(nombreDe(k.jefe) || '—')}</td>
+        <td>${ciudad.jugadores.filter((x) => x.banda === k.id).length}</td><td>${k.respeto}</td></tr>`).join('')}</tbody>
+    </table></div>` : ''}
     <h2 class="titulo-seccion">💰 Jugadores más ricos</h2>
     <div class="tabla-marco"><table>
       <thead><tr><th></th><th>Jugador</th><th>Barrio</th><th>Nivel</th><th>Patrimonio</th></tr></thead>
@@ -1100,7 +1116,7 @@ function pintar() {
     const b = vista.pagina === 'barrio' ? barrioPorId(vista.barrio) : null;
     html = (dbVieja ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>Oficios nuevos, más ocio y tiendas propias aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>`
       : sinV4 ? `<p class="evento"><span class="evento-icono">🛠</span><span><strong>Hay novedades por activar</strong><br>La industria, los bajos fondos y los avatares aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : sinV7 ? `<p class="evento"><span class="evento-icono">🗳</span><span><strong>Hay novedades por activar</strong><br>Las elecciones a la alcaldía aparecerán cuando se ejecute de nuevo schema.sql en Supabase.</span></p>` : '')
-      + htmlCarcel(j) + htmlHospital(j) + (
+      + htmlCarcel(j) + htmlHospital(j) + htmlDeViaje(j) + (
       b ? htmlBarrio(b)
       : vista.pagina === 'vida' ? htmlVida()
       : vista.pagina === 'tiendas' ? htmlTiendas()
@@ -1109,6 +1125,11 @@ function pintar() {
       : htmlMapa());
   }
   $('#app').innerHTML = html;
+  // Con muchas pestañas, dejar a la vista la que está abierta
+  const pest = $('.segmentos .activa');
+  if (pest && pest.parentElement.scrollWidth > pest.parentElement.clientWidth) {
+    pest.parentElement.scrollLeft = pest.offsetLeft - (pest.parentElement.clientWidth - pest.offsetWidth) / 2;
+  }
 
   if (foco) {
     const sel = `[data-form="${foco.form}"]${foco.clave ? `[data-clave="${foco.clave}"]` : ''} [name="${foco.name}"]`;
@@ -1212,6 +1233,7 @@ document.addEventListener('submit', (ev) => {
   // La energía sube sola: refrescar la cabecera de vez en cuando
   let estabaPreso = false;
   let estabaFuera = false;
+  let estabaEnRuta = false;
   setInterval(() => {
     $('#estado-jugador').innerHTML = htmlCabecera(); $('#medidores').innerHTML = htmlMedidores();
     const j = yo();
@@ -1224,6 +1246,14 @@ document.addEventListener('submit', (ev) => {
     if (cuenta && fuera) cuenta.textContent = quedan(j.explora_fin);
     if (estabaFuera && !fuera && j && j.explora_lugar) { avisar('Tu personaje ha vuelto de explorar: recoge lo que ha encontrado en Mi vida › Explorar.'); if (!ocupado) pintar(); }
     estabaFuera = fuera;
+    // Viajes: la cuenta atrás y el aviso de llegada
+    const enRuta = !!(j && j.viaje_hasta && new Date(j.viaje_hasta) > new Date());
+    const cv = $('#cuenta-viaje');
+    if (cv && enRuta) cv.textContent = quedan(j.viaje_hasta);
+    if (estabaEnRuta && !enRuta && j && j.viaje_destino && !ocupado) {
+      if (j.viaje_fase === 'vuelta') rpc('actualizar').then(cargar).then(pintar).catch(() => {}); else pintar();
+    }
+    estabaEnRuta = enRuta;
   }, 5000);
 
   // El mapa cambia de forma entre móvil y pantalla ancha

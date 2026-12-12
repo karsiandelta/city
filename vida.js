@@ -94,6 +94,41 @@ const accionesExtra = {
     await rpc('poner_recompensa', { p_nombre: form.nombre.value, p_cantidad: entero(form.cantidad.value) });
     avisar('Recompensa publicada. Ahora, a esperar.');
   },
+  async viajar(_, d) {
+    await rpc('viajar', { p_destino: d.id });
+    const x = ciudad.destinos.find((y) => y.id === d.id);
+    avisar(`Billete comprado: llegas a ${x ? x.nombre : 'tu destino'} en ${x ? x.minutos : '?'} min.`);
+  },
+  async comprarMercancia(form) {
+    await rpc('comprar_mercancia', { p_id: form.dataset.clave, p_cantidad: entero(form.cantidad.value) });
+    avisar('A la maleta.');
+  },
+  async regresar() { await rpc('regresar'); avisar('De vuelta a casa. Vende la maleta al llegar.'); },
+  async venderMaleta() { const c = await rpc('vender_maleta'); avisar(`El mayorista te paga ${dinero(c)} por lo que traes.`); },
+  async matricularse(_, d) { await rpc('matricularse', { p_curso: d.id }); avisar('Matrícula hecha. El curso avanza solo.'); },
+  async ruleta(form) {
+    const a = form.a.value === 'numero' ? String(entero(form.numero.value)) : form.a.value;
+    const r = await rpc('ruleta', { p_apuesta: entero(form.apuesta.value), p_a: a });
+    ultimaRuleta = r;
+    avisar(`Sale el ${r.numero} (${r.color}). ${r.premio ? `¡Ganas ${dinero(r.premio)}!` : 'La casa gana.'}`);
+  },
+  async comprarAcciones(form) {
+    const c = await rpc('comprar_acciones', { p_valor: form.dataset.clave, p_cantidad: entero(form.cantidad.value) });
+    avisar(`Compra hecha por ${dinero(c)}.`);
+  },
+  async venderAcciones(form) {
+    const c = await rpc('vender_acciones', { p_valor: form.dataset.clave, p_cantidad: entero(form.cantidad.value) });
+    avisar(`Venta hecha: cobras ${dinero(c)}.`);
+  },
+  async crearBanda(form) { await rpc('crear_banda', { p_nombre: form.nombre.value, p_lema: form.lema.value }); avisar('Banda fundada. Ahora, a reclutar.'); },
+  async unirseBanda(_, d) { await rpc('unirse_banda', { p_banda: d.id }); avisar('Ya eres de la banda.'); },
+  async salirBanda() {
+    if (!confirm('¿Seguro que quieres dejar la banda?')) throw new Error('Sigues en la banda.');
+    await rpc('salir_banda'); avisar('Has dejado la banda.');
+  },
+  async donarBanda(form) { await rpc('donar_banda', { p_cantidad: entero(form.cantidad.value) }); avisar('Aportación hecha a los fondos de la banda.'); },
+  async expulsar(_, d) { await rpc('expulsar', { p_nombre: d.nombre }); avisar(`${d.nombre} ya no es de la banda.`); },
+  async declararGuerra(_, d) { await rpc('declarar_guerra', { p_banda: d.id }); avisar('Guerra declarada: 24 horas.'); },
   async fianza() { const c = await rpc('fianza'); avisar(`Fianza pagada (${dinero(c)}): estás en la calle.`); },
   async abogado() { await rpc('abogado'); avisar('El abogado ha limpiado 10 puntos de tu fama criminal.'); },
 
@@ -183,7 +218,8 @@ function htmlResumen(j, b) {
     <article class="tarjeta rasca">
       <p>Cada boleto cuesta ${dinero(CFG.rasca)}. Premios de 10, 40 y hasta <strong>250 ¤</strong>.</p>
       <button data-accion="rasca" ${j.dinero < CFG.rasca ? 'disabled' : ''}>Rascar un boleto</button>
-    </article>`}`;
+    </article>`}
+    ${sinV10 ? '' : htmlMedallas(j)}`;
 }
 
 // ---------- Avatar y casa ----------
@@ -465,6 +501,204 @@ function htmlCombate(j, b) {
     ${mias.length ? `<ul class="partes">${mias.map(parte).join('')}</ul>` : '<p class="nota vacio">Aún no te has peleado con nadie.</p>'}`;
 }
 
+// ---------- Viajar ----------
+let ultimaRuleta = null;
+const enViaje = (j) => !!(j && j.viaje_destino);
+function htmlDeViaje(j) {
+  if (!enViaje(j) || sinV10) return '';
+  const d = ciudad.destinos.find((x) => x.id === j.viaje_destino);
+  const enRuta = new Date(j.viaje_hasta) > new Date();
+  return `<p class="evento carcel"><span class="evento-icono">${d ? d.icono : '🧳'}</span>
+    <span><strong>${j.viaje_fase === 'vuelta' ? 'Volviendo a la ciudad' : enRuta ? `De camino a ${esc(d ? d.nombre : '')}` : `Estás en ${esc(d ? d.nombre : '')}`}${enRuta ? `: <span id="cuenta-viaje">${quedan(j.viaje_hasta)}</span>` : ''}</strong><br>
+      Fuera de la ciudad no puedes trabajar, entrenar, explorar ni pelear (y nadie puede atacarte).</span>
+    <button data-accion="seccion" data-seccion="viajar" data-pagina="vida" class="plano">Ver el viaje</button></p>`;
+}
+
+function htmlViajar(j) {
+  const cabe = (j.titulos || []).includes('idiomas') ? 9 : 6;
+  const maleta = ciudad.maleta.filter((x) => x.jugador === j.id);
+  const llevo = maleta.reduce((s, x) => s + x.cantidad, 0);
+  const merc = (id) => ciudad.mercancias.find((m) => m.id === id);
+  const valor = maleta.reduce((s, x) => s + x.cantidad * (merc(x.mercancia) || { venta: 0 }).venta, 0);
+  const d = enViaje(j) ? ciudad.destinos.find((x) => x.id === j.viaje_destino) : null;
+  const enRuta = d && new Date(j.viaje_hasta) > new Date();
+  const alli = d && j.viaje_fase === 'ida' && !enRuta;
+  const fuera = minutosCarcel(j) > 0 || minutosHospital(j) > 0;
+
+  const htmlMaleta = `<section class="tarjeta maleta">
+      <div class="elec-cab"><h3>🧳 Tu maleta</h3><span class="chip">${llevo}/${cabe}</span></div>
+      ${maleta.length ? `<ul class="lista-simple">${maleta.map((x) => { const m = merc(x.mercancia); return m ? `<li>${m.icono} ${x.cantidad} × ${esc(m.nombre)} <small>se vende a ${dinero(m.venta)}</small></li>` : ''; }).join('')}</ul>` : '<p class="nota">Vacía.</p>'}
+      ${!d && maleta.length ? `<button data-accion="venderMaleta">Vender todo al mayorista (${dinero(valor)})</button>` : ''}
+    </section>`;
+
+  const tienda = !alli ? '' : `<h3 class="titulo-seccion">🛒 Mercado de ${esc(d.nombre)}</h3>
+    <div class="rejilla">${ciudad.mercancias.filter((m) => m.destino === d.id).map((m) => `<article class="tarjeta">
+      <h3>${m.icono} ${esc(m.nombre)}</h3>
+      <p class="nota">Aquí cuesta <strong>${dinero(m.compra)}</strong> · en casa te pagan ${dinero(m.venta)} (ganas ${dinero(m.venta - m.compra)} por unidad)</p>
+      <form data-form="comprarMercancia" data-clave="${m.id}" class="fila">
+        <label>Cantidad <input name="cantidad" type="number" min="1" max="${Math.max(1, cabe - llevo)}" value="${Math.max(1, Math.min(cabe - llevo, Math.floor(j.dinero / m.compra)))}" required></label>
+        <button ${llevo >= cabe || j.dinero < m.compra ? 'disabled' : ''}>Comprar</button>
+      </form></article>`).join('')}</div>
+    <p><button data-accion="regresar">Volver a la ciudad (${d.minutos} min)</button></p>`;
+
+  const estado = !d ? '' : `<section class="tarjeta expedicion ${alli ? 'lista' : ''}">
+      <span class="exp-icono">${d.icono}</span>
+      <div><h3>${j.viaje_fase === 'vuelta' ? 'Volviendo a la ciudad' : enRuta ? `De camino a ${esc(d.nombre)}` : `Has llegado a ${esc(d.nombre)}`}</h3>
+        <p class="nota">${enRuta ? `Faltan <strong id="cuenta-viaje">${quedan(j.viaje_hasta)}</strong>.` : alli ? 'Compra lo que quepa en la maleta y vuelve cuando quieras.' : 'Llegando…'}</p></div>
+    </section>`;
+
+  const destinos = d ? '' : `<h3 class="titulo-seccion">🗺 Destinos</h3>
+    <div class="rejilla">${ciudad.destinos.map((x) => {
+      const falta = nivel(j) < x.nivel ? `Nivel ${x.nivel}` : j.dinero < x.billete ? 'Sin dinero' : fuera ? 'No puedes salir' : '';
+      const ms = ciudad.mercancias.filter((m) => m.destino === x.id);
+      return `<article class="tarjeta lugar${nivel(j) < x.nivel ? ' cerrado' : ''}">
+        <div class="lugar-cab"><span class="exp-icono">${x.icono}</span><div><h3>${esc(x.nombre)}</h3><p class="nota">${esc(x.detalle)}</p></div></div>
+        <p class="lugar-datos"><span>⏱ ${x.minutos} min por trayecto</span><span>Billete ${dinero(x.billete)}</span><span>Nv ${x.nivel}</span></p>
+        <p class="nota">${ms.map((m) => `${m.icono} ${esc(m.nombre)}: ${dinero(m.compra)} → ${dinero(m.venta)}`).join(' · ')}</p>
+        <button data-accion="viajar" data-id="${x.id}" ${falta ? 'disabled' : ''}>${falta || 'Comprar billete'}</button>
+      </article>`; }).join('')}</div>`;
+
+  return `
+    <p class="nota">Viaja a otras ciudades, llena la maleta de género barato y véndelo aquí más caro. Mientras estás fuera no puedes trabajar ni pelear, pero tampoco pueden atacarte. Has completado ${j.viajes || 0} ${j.viajes === 1 ? 'viaje' : 'viajes'}.</p>
+    ${estado}${tienda}${htmlMaleta}${destinos}`;
+}
+
+// ---------- Banda ----------
+function htmlBanda(j) {
+  const miembrosDe = (id) => ciudad.jugadores.filter((x) => x.banda === id);
+  const nombreB = (id) => (ciudad.bandas.find((k) => k.id === id) || {}).nombre || 'una banda disuelta';
+  const guerraDe = (id) => ciudad.guerras.find((g) => !g.cerrada && new Date(g.fin) > new Date() && (g.atacante === id || g.defensora === id));
+  const mia = ciudad.bandas.find((k) => k.id === j.banda);
+  const lista = [...ciudad.bandas].sort((a, c) => c.respeto - a.respeto);
+
+  if (!mia) {
+    return `
+      <p class="nota">Una banda es un grupo de hasta 12 vecinos que se cubren las espaldas: no os podéis atacar entre vosotros, sumáis respeto con cada pelea ganada y podéis declarar la guerra a otra banda.</p>
+      <h3 class="titulo-seccion">🤝 Bandas de la ciudad</h3>
+      ${lista.length ? `<ul class="rivales">${lista.map((k) => { const n = miembrosDe(k.id).length; return `<li class="rival">
+        <div class="rival-quien"><strong>${esc(k.nombre)}</strong> <span class="nota">${n}/12 miembros · respeto ${k.respeto}</span>
+          <small>${k.lema ? `«${esc(k.lema)}» · ` : ''}jefe: ${esc(nombreDe(k.jefe) || 'nadie')}</small></div>
+        <div class="rival-botones"><button data-accion="unirseBanda" data-id="${k.id}" ${nivel(j) < 3 || n >= 12 ? 'disabled' : ''}>${nivel(j) < 3 ? 'Nivel 3' : n >= 12 ? 'Completa' : 'Unirme'}</button></div>
+      </li>`; }).join('')}</ul>` : '<p class="nota vacio">Todavía no hay ninguna banda. Funda la primera.</p>'}
+      <h3 class="titulo-seccion">Fundar una banda</h3>
+      <form data-form="crearBanda" class="tarjeta columna">
+        <p class="nota">Pide nivel 4 y ${dinero(1000)}, que quedan como fondos de la banda.</p>
+        <label>Nombre <input name="nombre" minlength="3" maxlength="24" required></label>
+        <label>Lema <input name="lema" maxlength="80" placeholder="Opcional"></label>
+        <button ${nivel(j) < 4 || j.dinero < 1000 ? 'disabled' : ''}>${nivel(j) < 4 ? 'Necesitas nivel 4' : j.dinero < 1000 ? 'Te faltan fondos' : 'Fundar banda'}</button>
+      </form>`;
+  }
+
+  const soyJefe = mia.jefe === j.id;
+  const g = guerraDe(mia.id);
+  const rival = g ? (g.atacante === mia.id ? g.defensora : g.atacante) : null;
+  const mios = g ? (g.atacante === mia.id ? g.puntos_a : g.puntos_d) : 0;
+  const suyos = g ? (g.atacante === mia.id ? g.puntos_d : g.puntos_a) : 0;
+  const pasadas = ciudad.guerras.filter((x) => x.cerrada && (x.atacante === mia.id || x.defensora === mia.id)).sort((a, c) => c.id - a.id).slice(0, 5);
+  return `
+    <section class="tarjeta marcador">
+      <div class="elec-cab"><h3>🤝 ${esc(mia.nombre)}</h3><span class="chip">${soyJefe ? 'Eres el jefe' : `Jefe: ${esc(nombreDe(mia.jefe) || 'nadie')}`}</span></div>
+      ${mia.lema ? `<p class="nota">«${esc(mia.lema)}»</p>` : ''}
+      <div class="datos-fila"><div><dt>Respeto</dt><dd>${mia.respeto}</dd></div><div><dt>Fondos</dt><dd>${dinero(mia.fondos)}</dd></div>
+        <div><dt>Miembros</dt><dd>${miembrosDe(mia.id).length}/12</dd></div></div>
+    </section>
+    ${g ? `<section class="tarjeta expedicion lista"><span class="exp-icono">⚔</span>
+      <div><h3>En guerra con ${esc(nombreB(rival))}: ${mios} – ${suyos}</h3>
+        <p class="nota">Termina en ${quedan(g.fin)}. Cada pelea ganada a uno de los suyos es un punto. Quien gane se lleva el 20 % de los fondos de la otra y 10 de respeto.</p></div></section>` : ''}
+    <h3 class="titulo-seccion">Miembros</h3>
+    <ul class="rivales">${miembrosDe(mia.id).sort((a, c) => c.xp - a.xp).map((x) => `<li class="rival">
+      <div class="rival-quien"><strong>${esc(x.nombre)}</strong> <span class="nota">Nv ${nivel(x)} · ${esc(barrioPorId(x.barrio).nombre)}${x.id === mia.jefe ? ' · jefe' : ''}</span>
+        <small>${x.victorias || 0}V/${x.derrotas || 0}D · poder ${poder(x)}${minutosHospital(x) ? ' · en el hospital' : ''}</small></div>
+      ${soyJefe && x.id !== j.id ? `<div class="rival-botones"><button data-accion="expulsar" data-nombre="${esc(x.nombre)}" class="plano peligro">Expulsar</button></div>` : ''}
+    </li>`).join('')}</ul>
+    <form data-form="donarBanda" class="fila">
+      <label>Aportar a los fondos <input name="cantidad" type="number" min="1" required></label>
+      <button class="plano">Aportar</button>
+    </form>
+    <h3 class="titulo-seccion">⚔ Otras bandas</h3>
+    ${lista.filter((k) => k.id !== mia.id).length ? `<ul class="rivales">${lista.filter((k) => k.id !== mia.id).map((k) => `<li class="rival">
+      <div class="rival-quien"><strong>${esc(k.nombre)}</strong> <span class="nota">${miembrosDe(k.id).length} ${miembrosDe(k.id).length === 1 ? 'miembro' : 'miembros'} · respeto ${k.respeto}</span>
+        <small>${guerraDe(k.id) ? 'En guerra' : 'En paz'}</small></div>
+      ${soyJefe ? `<div class="rival-botones"><button data-accion="declararGuerra" data-id="${k.id}" class="plano" ${g || guerraDe(k.id) || mia.fondos < 500 ? 'disabled' : ''}>Declarar guerra <small>${dinero(500)}</small></button></div>` : ''}
+    </li>`).join('')}</ul>` : '<p class="nota vacio">No hay más bandas en la ciudad todavía.</p>'}
+    ${pasadas.length ? `<h3 class="titulo-seccion">Guerras pasadas</h3><ul class="partes">${pasadas.map((x) => {
+      const otra = x.atacante === mia.id ? x.defensora : x.atacante;
+      const a = x.atacante === mia.id ? x.puntos_a : x.puntos_d, r = x.atacante === mia.id ? x.puntos_d : x.puntos_a;
+      return `<li class="${x.ganadora === mia.id ? 'gano' : x.ganadora ? 'pierdo' : ''}">Contra <strong>${esc(nombreB(otra))}</strong>: ${a} – ${r} · ${x.ganadora === mia.id ? 'victoria' : x.ganadora ? 'derrota' : 'tablas'}</li>`; }).join('')}</ul>` : ''}
+    <p><button data-accion="salirBanda" class="plano peligro">Salir de la banda</button></p>`;
+}
+
+// ---------- Estudios ----------
+function htmlEstudios(j) {
+  const titulos = j.titulos || [];
+  const actual = j.curso ? ciudad.cursos.find((c) => c.id === j.curso) : null;
+  return `
+    <p class="nota">Cada curso se paga una vez, avanza solo mientras haces tu vida y deja una ventaja para siempre. Solo puedes estudiar uno a la vez.</p>
+    ${actual ? `<section class="tarjeta expedicion"><span class="exp-icono">${actual.icono}</span>
+      <div><h3>Estudiando ${esc(actual.nombre)}</h3><p class="nota">${new Date(j.curso_fin) > new Date() ? `Terminas en <strong>${quedan(j.curso_fin)}</strong>.` : 'Terminado: recibirás el título en un momento.'}</p></div></section>` : ''}
+    <div class="rejilla">${ciudad.cursos.map((c) => {
+      const tengo = titulos.includes(c.id);
+      const falta = tengo ? 'Título obtenido' : actual ? (actual.id === c.id ? 'En curso' : 'Ya estudias otro') : nivel(j) < c.nivel ? `Nivel ${c.nivel}` : j.dinero < c.coste ? 'Sin dinero' : '';
+      return `<article class="tarjeta lugar${tengo ? ' coleccion completa' : ''}">
+        <div class="lugar-cab"><span class="exp-icono">${c.icono}</span><div><h3>${esc(c.nombre)}</h3><p class="nota">${esc(c.efecto)}</p></div></div>
+        <p class="lugar-datos"><span>⏱ ${c.minutos >= 60 ? `${c.minutos / 60} h` : `${c.minutos} min`}</span><span>Matrícula ${dinero(c.coste)}</span><span>Nv ${c.nivel}</span></p>
+        <button data-accion="matricularse" data-id="${c.id}" ${falta ? 'disabled' : ''}>${falta || 'Matricularme'}</button>
+      </article>`; }).join('')}</div>`;
+}
+
+// ---------- Bolsa, casino y medallas ----------
+function chispa(h, precio) {
+  const v = [...(h || []), precio];
+  if (v.length < 2) return '';
+  const min = Math.min(...v), max = Math.max(...v), r = max - min || 1;
+  const pts = v.map((y, i) => `${(i * 100 / (v.length - 1)).toFixed(1)},${(26 - (y - min) * 24 / r).toFixed(1)}`).join(' ');
+  return `<svg class="chispa" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${v[v.length - 1] >= v[0] ? 'var(--olivo)' : 'var(--geranio)'}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function htmlBolsa(j) {
+  const mia = (id) => ciudad.cartera.find((c) => c.jugador === j.id && c.valor === id);
+  const sinCom = (j.titulos || []).includes('finanzas');
+  const total = ciudad.valores.reduce((s, v) => s + (mia(v.id) ? mia(v.id).cantidad * v.precio : 0), 0);
+  return `<h3 class="titulo-seccion">📈 Bolsa <small>tu cartera vale ${dinero(total)}</small></h3>
+    <p class="nota">Las acciones se mueven solas una vez por hora, arriba o abajo. Compra barato, vende caro… o al revés, si hay mala suerte. Comisión: ${sinCom ? 'ninguna (tienes Finanzas)' : '1 % al comprar y al vender'}.</p>
+    <div class="rejilla">${ciudad.valores.map((v) => {
+      const c = mia(v.id);
+      const antes = (v.historial || []).slice(-1)[0];
+      const cambio = antes ? Math.round((v.precio - antes) * 1000 / antes) / 10 : 0;
+      const gan = c ? c.cantidad * v.precio - c.coste : 0;
+      return `<article class="tarjeta valor">
+        <div class="elec-cab"><h3>${v.icono} ${esc(v.nombre)}</h3><span class="chip ${cambio > 0 ? 'sube' : cambio < 0 ? 'baja' : ''}">${cambio > 0 ? '▲' : cambio < 0 ? '▼' : '='} ${Math.abs(cambio)} %</span></div>
+        <p class="precio">${dinero(v.precio)} <small>por acción</small></p>
+        ${chispa(v.historial, v.precio)}
+        <p class="nota">${c ? `Tienes ${c.cantidad} (te costaron ${dinero(c.coste)}): ahora ${gan >= 0 ? 'ganas' : 'pierdes'} <strong class="${gan >= 0 ? 'sube' : 'baja'}">${dinero(Math.abs(gan))}</strong>` : 'No tienes acciones de esta empresa.'}</p>
+        <form data-form="comprarAcciones" data-clave="${v.id}" class="fila">
+          <label>Comprar <input name="cantidad" type="number" min="1" max="1000" value="1" required></label><button>Comprar</button></form>
+        ${c ? `<form data-form="venderAcciones" data-clave="${v.id}" class="fila">
+          <label>Vender <input name="cantidad" type="number" min="1" max="${c.cantidad}" value="${c.cantidad}" required></label><button class="plano">Vender</button></form>` : ''}
+      </article>`; }).join('')}</div>`;
+}
+function htmlCasino(j) {
+  const hoy = j.ruleta_dia === new Date().toISOString().slice(0, 10) ? j.ruleta_hoy || 0 : 0;
+  const u = ultimaRuleta;
+  return `<h3 class="titulo-seccion">🎰 Casino</h3>
+    <form data-form="ruleta" class="tarjeta columna ruleta">
+      <p class="nota">Ruleta del 0 al 36. A color o a par/impar doblas la apuesta; si aciertas un número cobras 36 veces. Apuesta de ${dinero(5)} a ${dinero(500)}, 20 tiradas al día (hoy llevas ${hoy}).</p>
+      ${u ? `<p class="bola ${u.color}"><span>${u.numero}</span> ${u.premio ? `Ganaste ${dinero(u.premio)}` : 'Ganó la casa'}</p>` : ''}
+      <div class="fila">
+        <label>Apuesta <input name="apuesta" type="number" min="5" max="500" value="20" required></label>
+        <label>A <select name="a"><option value="rojo">Rojo</option><option value="negro">Negro</option><option value="par">Par</option><option value="impar">Impar</option><option value="numero">Un número</option></select></label>
+        <label>Número <input name="numero" type="number" min="0" max="36" value="17"></label>
+        <button ${hoy >= 20 || j.dinero < 5 ? 'disabled' : ''}>Girar</button>
+      </div>
+    </form>`;
+}
+function htmlMedallas(j) {
+  const mias = j.medallas || [];
+  return `<h3 class="titulo-seccion">🎖 Medallas <small>${mias.length}/${ciudad.medallas.length}</small></h3>
+    <ul class="piezas">${ciudad.medallas.map((m) => `<li class="pieza ${mias.includes(m.id) ? 'r4' : 'falta'}">
+      <span class="pieza-icono">${m.icono}</span>
+      <span class="pieza-texto"><strong>${esc(m.nombre)}</strong><small>${esc(m.detalle)}</small></span></li>`).join('')}</ul>`;
+}
+
 function htmlInventario(j) {
   const mio = ciudad.inventario.filter((i) => i.jugador === j.id && i.cantidad > 0)
     .map((i) => ({ i, a: articuloPorId(i.articulo) })).filter((x) => x.a).sort((x, y) => x.a.orden - y.a.orden);
@@ -601,7 +835,8 @@ function htmlBanco(j) {
           <button>Enviar</button>
         </form>
       </article>
-    </div>`;
+    </div>
+    ${sinV10 ? '' : htmlBolsa(j) + htmlCasino(j)}`;
 }
 
 function htmlVida() {
@@ -609,7 +844,8 @@ function htmlVida() {
   const b = barrioPorId(j.barrio);
   const secciones = sinV4
     ? [['resumen', 'Resumen'], ['banco', 'Banco']]
-    : [['resumen', 'Resumen'], ...(sinV8 ? [] : [['explorar', 'Explorar']]), ...(sinV9 ? [] : [['combate', 'Combate']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
+    : [['resumen', 'Resumen'], ...(sinV8 ? [] : [['explorar', 'Explorar']]), ...(sinV9 ? [] : [['combate', 'Combate']]),
+      ...(sinV10 ? [] : [['viajar', 'Viajar'], ['banda', 'Banda'], ['estudios', 'Estudios']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
   const seccion = secciones.some(([c]) => c === vista.seccion) ? vista.seccion : 'resumen';
   return `
     <section class="ficha">
@@ -625,6 +861,9 @@ function htmlVida() {
     </div>
     ${seccion === 'explorar' ? htmlExplorar(j)
       : seccion === 'combate' ? htmlCombate(j, b)
+      : seccion === 'viajar' ? htmlViajar(j)
+      : seccion === 'banda' ? htmlBanda(j)
+      : seccion === 'estudios' ? htmlEstudios(j)
       : seccion === 'avatar' ? htmlAvatar(j)
       : seccion === 'industria' ? htmlIndustria(j, b)
       : seccion === 'crimen' ? htmlCrimen(j, b)

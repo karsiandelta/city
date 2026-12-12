@@ -216,6 +216,27 @@ function htmlAyuda() {
       ['¿Qué pasa en el hospital?', `<p>No puedes trabajar, hacer encargos, entrenar, explorar, fabricar ni pelear hasta que te den el alta. Puedes esperar o pagarla: ${d(10)} más ${d(5)} por cada minuto que falte. Sí puedes comprar, chatear, votar y gestionar tu tienda.</p>`],
       ['¿Qué son las recompensas?', `<p>Puedes poner precio a la cabeza de cualquier vecino (de ${d(50)} a ${d(5000)}). El dinero queda en depósito y lo cobra el primero que le gane una pelea, del tipo que sea. Es anónimo, y los vecinos con recompensa aparecen los primeros en la lista de rivales.</p>`],
     ]],
+    ['🧳', 'Viajes, estudios, bolsa y casino', [
+      ['¿Cómo funcionan los viajes?', `<p>En <strong>Mi vida › Viajar</strong> compras un billete y tu personaje sale de la ciudad. Al llegar puedes comprar género que aquí no hay, hasta llenar la maleta (6 cosas, 9 con el curso de Idiomas). Cuando quieras, pulsas volver (tarda lo mismo que la ida) y, ya en casa, un mayorista te compra toda la maleta.</p>${tabla(['Destino', 'Trayecto', 'Billete', 'Nivel', 'Género (allí → aquí)'],
+        (ciudad.destinos || []).map((x) => [`${x.icono} ${esc(x.nombre)}`, `${x.minutos} min`, d(x.billete), x.nivel,
+          (ciudad.mercancias || []).filter((m) => m.destino === x.id).map((m) => `${esc(m.nombre)} ${m.compra} → ${m.venta} ¤`).join(', ')]))}
+        <p>Mientras estás fuera no puedes trabajar, hacer encargos, entrenar, explorar ni pelear, pero nadie puede atacarte. Cada venta de maleta da 10 de experiencia.</p>`],
+      ['¿Qué cursos puedo estudiar?', `<p>En <strong>Mi vida › Estudios</strong>. Pagas la matrícula, el curso avanza solo (aunque cierres el juego) y al terminar te deja una ventaja para siempre. Solo uno a la vez.</p>${tabla(['Curso', 'Dura', 'Matrícula', 'Nivel', 'Ventaja'],
+        (ciudad.cursos || []).map((c) => [`${c.icono} ${esc(c.nombre)}`, c.minutos >= 60 ? `${c.minutos / 60} h` : `${c.minutos} min`, d(c.coste), c.nivel, esc(c.efecto)]))}`],
+      ['¿Cómo funciona la bolsa?', `<p>En <strong>Mi vida › Banco</strong> cotizan cinco empresas. El precio de cada una se mueve solo una vez por hora, hasta un 6 % arriba o abajo, sin que nadie pueda saber hacia dónde: puedes ganar o perder. Comprar y vender lleva un 1 % de comisión (ninguna con el curso de Finanzas). El gráfico enseña las últimas horas.</p>`],
+      ['¿Y el casino?', `<p>También en Mi vida › Banco: una ruleta del 0 al 36. Apostando a rojo, negro, par o impar doblas la apuesta si aciertas; a un número concreto cobras 36 veces. La apuesta va de ${d(5)} a ${d(500)} y hay un tope de <strong>20 tiradas al día</strong>. Como en cualquier casino, a la larga gana la casa.</p>`],
+      ['¿Qué son las medallas?', `<p>Logros que se quedan para siempre en tu ficha (Mi vida › Resumen) y salen en las noticias del barrio cuando los consigues.</p>${tabla(['Medalla', 'Cómo se gana'],
+        (ciudad.medallas || []).map((m) => [`${m.icono} ${esc(m.nombre)}`, esc(m.detalle)]))}`],
+    ]],
+    ['🤝', 'Bandas y guerras', [
+      ['¿Qué es una banda?', `<p>Un grupo de hasta 12 vecinos, de cualquier barrio. Los miembros no pueden atacarse entre sí, cada pelea que gana uno suma 1 de respeto a la banda, y hay una clasificación de bandas en el Ranking. Se gestiona en <strong>Mi vida › Banda</strong>.</p>`],
+      ['¿Cómo fundo o entro en una?', lista([
+        `<strong>Fundar</strong>: nivel 4 y ${d(1000)}, que quedan como fondos de la banda. Quien la funda es el jefe.`,
+        '<strong>Entrar</strong>: nivel 3 y que queden plazas. La entrada es libre; el jefe puede expulsar a quien quiera.',
+        '<strong>Salir</strong>: cuando quieras. Si se va el jefe manda el miembro de más nivel; si no queda nadie, la banda se disuelve.',
+        'Cualquier miembro puede <strong>aportar dinero</strong> a los fondos.'])],
+      ['¿Cómo funcionan las guerras?', `<p>El jefe puede declarar la guerra a otra banda por ${d(500)} de los fondos. Dura <strong>24 horas</strong> y cada banda solo puede tener una a la vez. Cada pelea ganada a un miembro de la banda rival vale un punto (también si te atacan y pierden). Al terminar, la que tenga más puntos gana 10 de respeto y se queda con el 20 % de los fondos de la perdedora. Si empatan, no pasa nada.</p>`],
+    ]],
     ['🧭', 'Explorar y coleccionar', [
       ['¿Cómo mando a mi personaje a explorar?', `<p>En <strong>Mi vida › Explorar</strong> eliges un lugar. La expedición gasta energía al salir y tarda un rato real; mientras tanto puedes seguir trabajando, comprando o lo que quieras. Solo puede haber una expedición a la vez. Cuando vuelve, pulsa <strong>Abrir la mochila</strong> para recoger lo encontrado (no caduca: te espera aunque cierres el juego).</p>`],
       ['¿Qué lugares hay?', tabla(['Lugar', 'Tarda', 'Energía', 'Nivel', 'Monedas'],
