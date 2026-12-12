@@ -263,7 +263,7 @@ function htmlAyuda() {
     ]],
     ['🎮', 'Modo de un jugador', [
       ['¿Qué es?', `<p>Una partida privada, con las mismas reglas, que funciona dentro de tu navegador. Se entra con «Jugar en solitario» en la pantalla de inicio. La primera vez descarga unos 17 MB.</p>`],
-      ['¿Quiénes son los demás vecinos?', `<p>Son vecinos simulados que se comportan como jugadores: la ciudad empieza con un alcalde en cada barrio y tres vecinos en el tuyo, y después va llegando gente nueva (hasta 26).</p>${lista([
+      ['¿Quiénes son los demás vecinos?', `<p>Son vecinos simulados que se comportan como jugadores: la ciudad empieza con un alcalde en cada barrio y tres vecinos en el tuyo, y después va llegando gente nueva: uno cada 4 minutos hasta ser 26 y, después, uno cada 12 minutos mientras queden pisos libres en algún barrio (hasta 72). Si los alcaldes construyen más viviendas, sigue viniendo gente.</p>${lista([
         'Cada uno tiene su <strong>carácter</strong>: currantes, comerciantes, estudiosos, fiesteros, industriales, ahorradores y algún pillo.',
         'Siguen un <strong>horario</strong> con la hora real: trabajan sobre todo por la mañana y por la tarde, salen por la noche y de madrugada casi todos duermen.',
         'Atienden sus necesidades: buscan piso y el trabajo mejor pagado, comen cuando están cansados y se divierten cuando están tristes.',

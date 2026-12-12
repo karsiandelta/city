@@ -14,7 +14,10 @@ const Solo = (() => {
 
   const NOMBRES = ['Lucía', 'Mateo', 'Carmen', 'Hugo', 'Paula', 'Íker', 'Noa', 'Dani', 'Valeria', 'Bruno', 'Elena',
     'Marcos', 'Sara', 'Leo', 'Aitana', 'Óscar', 'Irene', 'Rubén', 'Alba', 'Tomás', 'Nerea', 'Gael', 'Lola', 'Adrián',
-    'Martina', 'Pablo', 'Inés', 'Samuel'];
+    'Martina', 'Pablo', 'Inés', 'Samuel', 'Claudia', 'Héctor', 'Olivia', 'Jorge', 'Vera', 'Álvaro', 'Julia', 'Nico',
+    'Candela', 'Raúl', 'Emma', 'Víctor', 'Abril', 'Diego', 'Rocío', 'Izan', 'Carla', 'Andrés', 'Mía', 'Sergio', 'Blanca',
+    'Guille', 'Ariadna', 'Joel', 'Celia', 'Manu', 'Triana', 'Unai', 'Nora', 'Fran', 'Jimena', 'Darío', 'Lara', 'Enzo',
+    'Paloma', 'Saúl', 'Greta', 'Iván', 'Macarena', 'Teo', 'Ainhoa', 'Curro', 'Estela', 'Biel'];
   // Cada vecino tiene su forma de ser, que decide a qué dedica el tiempo
   const CARACTERES = ['currante', 'comerciante', 'estudioso', 'fiestero', 'industrial', 'currante', 'pillo', 'ahorrador'];
   const TIENDAS = [['La Tahona', '🥖'], ['Dulce Esquina', '🎂'], ['El Rincón', '🎁'], ['Pizzería Roma', '🍕'],
@@ -105,13 +108,18 @@ const Solo = (() => {
   // te contestan. La ciudad empieza con sus alcaldes y unos pocos vecinos, y
   // va llegando gente nueva con el tiempo, también mientras no juegas.
   const FUNDADORES = 14;                 // 11 alcaldes y 3 vecinos en tu barrio
-  const MAXIMO = 26;
-  const CADA_LLEGADA = 4 * 60 * 1000;    // después llega un vecino nuevo cada 4 minutos
+  const MAXIMO = NOMBRES.length;         // 72 vecinos como mucho
+  const PRIMEROS = 26;                   // hasta aquí llega uno cada 4 minutos...
+  const CADA_LLEGADA = 4 * 60 * 1000;
+  const CADA_LLEGADA_LENTA = 12 * 60 * 1000;   // ...y después, uno cada 12, mientras haya pisos libres
 
   async function objetivo() {
     let inicio = await estado('inicio');
     if (!inicio) { inicio = Date.now(); await guarda('inicio', inicio); }
-    return Math.min(MAXIMO, NOMBRES.length, FUNDADORES + Math.floor((Date.now() - Number(inicio)) / CADA_LLEGADA));
+    const t = Date.now() - Number(inicio);
+    const rapido = (PRIMEROS - FUNDADORES) * CADA_LLEGADA;
+    return Math.min(MAXIMO, t <= rapido ? FUNDADORES + Math.floor(t / CADA_LLEGADA)
+      : PRIMEROS + Math.floor((t - rapido) / CADA_LLEGADA_LENTA));
   }
 
   function aspectoAlAzar() {
@@ -138,7 +146,14 @@ const Solo = (() => {
     const nombre = NOMBRES[hay].toLowerCase() === yo.nombre.toLowerCase() ? `${NOMBRES[hay]} II` : NOMBRES[hay];
     await db.query(`insert into auth.users values ($1) on conflict do nothing`, [id]);
     const libre = await uno(`select 1 as x from public.barrios where alcalde is null limit 1`);
-    const barrio = libre ? null : (hay < FUNDADORES || Math.random() < 0.4 ? yo.barrio : azar(12));
+    let barrio = libre ? null : (hay < FUNDADORES || Math.random() < 0.4 ? yo.barrio : azar(12));
+    if (hay >= PRIMEROS) {
+      // La ciudad ya es grande: solo viene gente nueva donde queda algún piso libre
+      const conSitio = await todos(`select e.barrio from public.edificios e where e.tipo = 'vivienda'
+        group by e.barrio having sum(e.capacidad) > (select count(*) from public.jugadores x where x.barrio = e.barrio and x.casa is not null)`);
+      if (!conSitio.length) return false;
+      if (!conSitio.some((b) => b.barrio === barrio)) barrio = elige(conSitio).barrio;
+    }
     if (!(await intenta(id, 'registrar', { p_nombre: nombre, p_barrio: barrio }))) return false;
     await db.query(`insert into solo.vecinos values ($1, $2, $3) on conflict do nothing`,
       [id, CARACTERES[hay % CARACTERES.length], azar(5) - 2]);
@@ -740,7 +755,10 @@ const Solo = (() => {
 
   // Hace vivir un rato a varios vecinos al azar
   async function ronda(n, op) {
-    const bots = await enCola(() => todos(`select id from public.jugadores where id <> $1 order by random() limit $2`, [YO, n]));
+    // Con más vecinos, más gente se mueve en cada ronda (para que nadie se quede parado)
+    const total = await enCola(() => uno(`select count(*)::int as n from public.jugadores where id <> $1`, [YO]));
+    const cuantos = Math.max(n, Math.min(7, Math.ceil(total.n / 9)));
+    const bots = await enCola(() => todos(`select id from public.jugadores where id <> $1 order by random() limit $2`, [YO, cuantos]));
     for (const b of bots) await enCola(() => vivir(b.id, op));
   }
 
