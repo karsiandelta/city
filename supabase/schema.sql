@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 12: invitaciones).
+-- Ciudad de Barrios: base de datos completa (versión 13: sedes de las bandas y sala de reuniones).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -397,6 +397,40 @@ alter table public.jugadores add column if not exists racha     int not null def
 alter table public.jugadores add column if not exists racha_dia date;
 alter table public.jugadores add column if not exists tareas    jsonb not null default '{}'::jsonb;
 
+-- Versión 13: la sede de cada banda y su sala de reuniones
+create table if not exists public.sedes (
+  id       text primary key,
+  nombre   text not null,
+  icono    text not null,
+  detalle  text not null,
+  precio   int  not null,
+  plazas   int  not null,     -- cuántos miembros caben
+  animo    int  not null,     -- felicidad que da reunirse (una vez al día)
+  descanso int  not null,     -- energía que da reunirse
+  botin    int  not null,     -- % de los fondos que se pierde al perder una guerra
+  orden    int  not null default 0
+);
+-- Las bandas que ya existían conservan sus 12 plazas (bar clandestino); las nuevas eligen sede
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'bandas' and column_name = 'sede') then
+    alter table public.bandas add column sede text not null default 'bar';
+    alter table public.bandas alter column sede set default 'garaje';
+  end if;
+end $$;
+alter table public.jugadores add column if not exists reunion_dia date;
+-- Lo que se habla en la sede solo lo leen los miembros de esa banda
+create table if not exists public.charla (
+  id      bigint generated always as identity primary key,
+  banda   uuid not null references public.bandas (id) on delete cascade,
+  jugador uuid references public.jugadores (id) on delete set null,
+  nombre  text not null,
+  t       timestamptz not null default now(),
+  texto   text not null
+);
+create index if not exists charla_banda on public.charla (banda, id desc);
+
 -- Versión 12: invitaciones
 alter table public.jugadores add column if not exists invitado_por   uuid references public.jugadores (id) on delete set null;
 alter table public.jugadores add column if not exists invita_pagado  boolean not null default false;
@@ -422,7 +456,7 @@ begin
                                 'articulos', 'inventario', 'anuncios', 'prendas', 'candidatos', 'votos',
                                 'lugares', 'colecciones', 'hallazgos', 'hallados', 'combates', 'recompensas',
                                 'bandas', 'guerras', 'destinos', 'mercancias', 'maleta', 'cursos', 'valores', 'cartera', 'medallas',
-                                'mejoras', 'armas', 'arsenal', 'misiones'] loop
+                                'mejoras', 'armas', 'arsenal', 'misiones', 'sedes'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -483,6 +517,16 @@ insert into public.articulos (id, nombre, tipo, edificio, energia, receta, preci
 on conflict (id) do update set
   nombre = excluded.nombre, tipo = excluded.tipo, edificio = excluded.edificio,
   energia = excluded.energia, receta = excluded.receta, precio = excluded.precio, orden = excluded.orden;
+
+insert into public.sedes (id, nombre, icono, detalle, precio, plazas, animo, descanso, botin, orden) values
+  ('garaje',  'Garaje',           '🚪', 'Un local prestado para empezar. Caben pocos, pero es gratis.',                 0,     6,  5,  0,  20, 1),
+  ('almacen', 'Almacén',          '🏭', 'Una nave en el polígono: sitio de sobra para guardar cosas y echar un rato.',  1500,  10, 8,  5,  20, 2),
+  ('bar',     'Bar clandestino',  '🍻', 'Trastienda con barra propia: reunirse aquí levanta el ánimo a cualquiera.',    3500,  12, 15, 5,  18, 3),
+  ('mansion', 'Mansión',          '🏰', 'Una casa enorme en las afueras, con jardín, sofás y caja fuerte.',             9000,  16, 20, 15, 15, 4),
+  ('bunker',  'Búnker',           '🪖', 'Bajo tierra y con puerta blindada: aquí los fondos están casi a salvo.',       20000, 20, 12, 20, 8,  5)
+on conflict (id) do update set
+  nombre = excluded.nombre, icono = excluded.icono, detalle = excluded.detalle, precio = excluded.precio,
+  plazas = excluded.plazas, animo = excluded.animo, descanso = excluded.descanso, botin = excluded.botin, orden = excluded.orden;
 
 insert into public.mejoras (id, nombre, icono, detalle, precio, nivel, rapidez, maleta, defensa, orden) values
   ('ruedas',   'Neumáticos nuevos',  '🛞', 'Ruedas que agarran: viajes y expediciones un 8 % más cortos.',   250,  2, 0.08, 0, 0,  1),
@@ -931,7 +975,8 @@ begin
     v_gana := case when g.puntos_a > g.puntos_d then g.atacante when g.puntos_d > g.puntos_a then g.defensora end;
     if v_gana is not null then
       v_pier := case when v_gana = g.atacante then g.defensora else g.atacante end;
-      select fondos / 5, nombre into v_bot, v_np from public.bandas where id = v_pier;
+      select k.fondos * coalesce((select s.botin from public.sedes s where s.id = k.sede), 20) / 100, k.nombre
+        into v_bot, v_np from public.bandas k where k.id = v_pier;
       update public.bandas set fondos = fondos - v_bot where id = v_pier;
       update public.bandas set fondos = fondos + v_bot, respeto = respeto + 10 where id = v_gana returning nombre into v_ng;
       insert into public.registro (barrio, texto)
@@ -2954,6 +2999,75 @@ begin
   end if;
 end $$;
 
+-- ---------- La sede de la banda ----------
+-- El jefe puede mudar la banda a otra sede; se paga con los fondos de la banda
+create or replace function public.mudar_sede(p_sede text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  b public.bandas;
+  s public.sedes;
+  n int;
+begin
+  if j.banda is null then raise exception 'No estás en ninguna banda.'; end if;
+  select * into b from public.bandas where id = j.banda for update;
+  if b.jefe is distinct from j.id then raise exception 'Solo el jefe decide dónde se reúne la banda.'; end if;
+  select * into s from public.sedes where id = p_sede;
+  if not found then raise exception 'Esa sede no existe.'; end if;
+  if s.id = b.sede then raise exception 'La banda ya se reúne ahí.'; end if;
+  select count(*) into n from public.jugadores where banda = b.id;
+  if n > s.plazas then raise exception 'Sois % y en % solo caben %.', n, s.nombre, s.plazas; end if;
+  if b.fondos < s.precio then raise exception '% cuesta % ¤ y la banda tiene % ¤ en fondos.', s.nombre, s.precio, b.fondos; end if;
+  update public.bandas set fondos = fondos - s.precio, sede = s.id where id = b.id;
+  insert into public.charla (banda, jugador, nombre, texto) values (b.id, null, 'Aviso', j.nombre || ' ha mudado la banda: nueva sede, ' || s.nombre || '.');
+  insert into public.registro (barrio, texto) values (j.barrio, '🤝 «' || b.nombre || '» estrena sede: ' || s.icono || ' ' || s.nombre || '.');
+end $$;
+
+-- Pasarse por la sede una vez al día: sube el ánimo y, según la sede, la energía
+create or replace function public.reunirse()
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  s public.sedes;
+begin
+  perform privado.libre(j);
+  if j.banda is null then raise exception 'No estás en ninguna banda.'; end if;
+  if j.reunion_dia = current_date then raise exception 'Hoy ya te has pasado por la sede: vuelve mañana.'; end if;
+  select x.* into s from public.sedes x join public.bandas b on b.sede = x.id where b.id = j.banda;
+  if not found then raise exception 'Tu banda no tiene sede.'; end if;
+  update public.jugadores
+     set felicidad = least(100, felicidad + s.animo),
+         energia = greatest(energia, least(privado.emax(j), energia + s.descanso)),
+         reunion_dia = current_date
+   where id = j.id;
+  return jsonb_build_object('animo', s.animo, 'descanso', s.descanso, 'sede', s.nombre);
+end $$;
+
+-- Hablar en la sala de reuniones (solo lo ven los miembros)
+create or replace function public.decir_banda(p_texto text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  v_texto text := btrim(coalesce(p_texto, ''));
+begin
+  if j.banda is null then raise exception 'No estás en ninguna banda.'; end if;
+  if char_length(v_texto) < 1 or char_length(v_texto) > 200 then
+    raise exception 'El mensaje debe tener entre 1 y 200 caracteres.';
+  end if;
+  if exists (select 1 from public.charla where jugador = j.id and t > now() - interval '3 seconds') then
+    raise exception 'Espera un momento antes de escribir otra vez.';
+  end if;
+  insert into public.charla (banda, jugador, nombre, texto) values (j.banda, j.id, j.nombre, v_texto);
+  delete from public.charla where banda = j.banda
+     and id <= (select id from public.charla where banda = j.banda order by id desc offset 200 limit 1);
+end $$;
+
 -- ---------- Invitaciones ----------
 -- Un jugador recién llegado (por debajo del nivel 3) dice quién le invitó:
 -- recibe 100 ¤ de bienvenida y, cuando llegue a nivel 3, su padrino cobra 200 ¤.
@@ -3129,7 +3243,8 @@ end $$;
 
 -- ---------- Bandas ----------
 -- Fundar una banda: nivel 4 y 1000 ¤, que quedan como fondos de la banda
-create or replace function public.crear_banda(p_nombre text, p_lema text default '')
+drop function if exists public.crear_banda(text, text);
+create or replace function public.crear_banda(p_nombre text, p_lema text default '', p_sede text default 'garaje')
 returns void
 language plpgsql security definer set search_path = ''
 as $$
@@ -3137,16 +3252,22 @@ declare
   j        public.jugadores := privado.jugador_actual();
   v_nombre text := btrim(regexp_replace(coalesce(p_nombre, ''), '\s+', ' ', 'g'));
   v_id     uuid;
+  s        public.sedes;
 begin
+  select * into s from public.sedes where id = coalesce(p_sede, 'garaje');
+  if not found then raise exception 'Esa sede no existe.'; end if;
   if j.banda is not null then raise exception 'Ya estás en una banda: sal antes de fundar otra.'; end if;
   if privado.nivel(j.xp) < 4 then raise exception 'Para fundar una banda necesitas nivel 4.'; end if;
   if char_length(v_nombre) < 3 or char_length(v_nombre) > 24 then raise exception 'El nombre debe tener entre 3 y 24 letras.'; end if;
   if exists (select 1 from public.bandas where lower(nombre) = lower(v_nombre)) then raise exception 'Ya hay una banda con ese nombre.'; end if;
-  if j.dinero < 1000 then raise exception 'Fundar una banda cuesta 1000 ¤ y no te llega.'; end if;
-  update public.jugadores set dinero = dinero - 1000 where id = j.id;
-  insert into public.bandas (nombre, lema, jefe, fondos) values (v_nombre, left(btrim(coalesce(p_lema, '')), 80), j.id, 1000) returning id into v_id;
+  if j.dinero < 1000 + s.precio then
+    raise exception 'Fundar una banda cuesta 1000 ¤%: no te llega.', case when s.precio > 0 then ' más ' || s.precio || ' ¤ de la sede (' || s.nombre || ')' else '' end;
+  end if;
+  update public.jugadores set dinero = dinero - 1000 - s.precio where id = j.id;
+  insert into public.bandas (nombre, lema, jefe, fondos, sede) values (v_nombre, left(btrim(coalesce(p_lema, '')), 80), j.id, 1000, s.id) returning id into v_id;
   update public.jugadores set banda = v_id where id = j.id;
-  insert into public.registro (barrio, texto) values (j.barrio, '🤝 ' || j.nombre || ' funda la banda «' || v_nombre || '».');
+  insert into public.registro (barrio, texto) values (j.barrio,
+    '🤝 ' || j.nombre || ' funda la banda «' || v_nombre || '» y la instala en ' || case s.id when 'garaje' then 'un garaje' when 'almacen' then 'un almacén' when 'bar' then 'un bar clandestino' when 'mansion' then 'una mansión' else 'un búnker' end || '.');
 end $$;
 
 create or replace function public.unirse_banda(p_banda uuid)
@@ -3156,12 +3277,16 @@ as $$
 declare
   j public.jugadores := privado.jugador_actual();
   b public.bandas;
+  v_plazas int;
 begin
   if j.banda is not null then raise exception 'Ya estás en una banda.'; end if;
   if privado.nivel(j.xp) < 3 then raise exception 'Para entrar en una banda necesitas nivel 3.'; end if;
   select * into b from public.bandas where id = p_banda for update;
   if not found then raise exception 'Esa banda ya no existe.'; end if;
-  if (select count(*) from public.jugadores where banda = b.id) >= 12 then raise exception '«%» está completa (12 miembros).', b.nombre; end if;
+  v_plazas := coalesce((select plazas from public.sedes where id = b.sede), 12);
+  if (select count(*) from public.jugadores where banda = b.id) >= v_plazas then
+    raise exception '«%» está completa: en su sede solo caben % miembros.', b.nombre, v_plazas;
+  end if;
   update public.jugadores set banda = b.id where id = j.id;
   if b.jefe is null then update public.bandas set jefe = j.id where id = b.id; end if;
   insert into public.registro (barrio, texto) values (j.barrio, '🤝 ' || j.nombre || ' entra en «' || b.nombre || '».');
@@ -3265,13 +3390,21 @@ begin
     'entrenar(text)', 'atacar(uuid, text)', 'curarse()', 'poner_recompensa(text, int)',
     'viajar(text)', 'comprar_mercancia(text, int)', 'regresar()', 'vender_maleta()', 'matricularse(text)',
     'ruleta(int, text)', 'comprar_acciones(text, int)', 'vender_acciones(text, int)',
-    'crear_banda(text, text)', 'unirse_banda(uuid)', 'salir_banda()', 'donar_banda(int)', 'expulsar(text)', 'declarar_guerra(uuid)',
+    'crear_banda(text, text, text)', 'mudar_sede(text)', 'reunirse()', 'decir_banda(text)', 'unirse_banda(uuid)', 'salir_banda()', 'donar_banda(int)', 'expulsar(text)', 'declarar_guerra(uuid)',
     'mejorar_vehiculo(text)', 'comprar_arma(text)', 'equipar(text)', 'premio_diario()', 'cobrar_mision(text)', 'canjear_invitacion(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+
+-- La charla de una banda solo la pueden leer sus miembros
+alter table public.charla enable row level security;
+drop policy if exists solo_mi_banda on public.charla;
+create policy solo_mi_banda on public.charla for select to authenticated
+  using (banda = (select x.banda from public.jugadores x where x.id = auth.uid()));
+revoke all on public.charla from anon, authenticated;
+grant select on public.charla to authenticated;
 
 -- =====================================================================
 -- Tiempo real: avisar a las webs abiertas cuando algo cambia
@@ -3281,7 +3414,7 @@ declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
                                 'inventario', 'anuncios', 'candidatos', 'votos', 'hallados', 'combates', 'recompensas',
-                                'bandas', 'guerras', 'maleta', 'valores', 'cartera', 'arsenal'] loop
+                                'bandas', 'guerras', 'maleta', 'valores', 'cartera', 'arsenal', 'charla'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;

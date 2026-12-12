@@ -240,7 +240,9 @@ function htmlAyuda() {
         (ciudad.armas || []).map((a) => [`${a.icono} ${esc(a.nombre)}`, a.tipo === 'arma' ? `+${a.bono} % de daño` : `−${a.bono} % de daño recibido`, d(a.precio), a.nivel, a.fama || '—']))}<p>Entre la protección y el chasis reforzado nunca se quita más de la mitad del daño.</p>`],
     ]],
     ['🤝', 'Bandas y guerras', [
-      ['¿Qué es una banda?', `<p>Un grupo de hasta 12 vecinos, de cualquier barrio. Los miembros no pueden atacarse entre sí, cada pelea que gana uno suma 1 de respeto a la banda, y hay una clasificación de bandas en el Ranking. Se gestiona en <strong>Mi vida › Banda</strong>.</p>`],
+      ['¿Qué es la sede de la banda?', `<p>El sitio donde se reúne la banda. El fundador la elige al crearla (se paga aparte de los ${d(1000)} de fundación) y más adelante el jefe puede mudarla pagando con los fondos comunes. De la sede dependen cuántos miembros caben, lo que da pasarse por allí (una vez al día cada miembro) y qué parte de los fondos os quitan si perdéis una guerra. Dentro hay una sala de reuniones: un chat que solo leen los miembros.</p>${tabla(['Sede', 'Precio', 'Miembros', 'Reunirse', 'Si perdéis una guerra'],
+        (ciudad.sedes || []).map((s) => [`${s.icono} ${esc(s.nombre)}`, s.precio ? d(s.precio) : 'Gratis', s.plazas, `+${s.animo} de felicidad${s.descanso ? `, +${s.descanso} de energía` : ''}`, `−${s.botin} % de los fondos`]))}`],
+      ['¿Qué es una banda?', `<p>Un grupo de vecinos de cualquier barrio (cuántos caben depende de su sede). Los miembros no pueden atacarse entre sí, cada pelea que gana uno suma 1 de respeto a la banda, y hay una clasificación de bandas en el Ranking. Se gestiona en <strong>Mi vida › Banda</strong>.</p>`],
       ['¿Cómo fundo o entro en una?', lista([
         `<strong>Fundar</strong>: nivel 4 y ${d(1000)}, que quedan como fondos de la banda. Quien la funda es el jefe.`,
         '<strong>Entrar</strong>: nivel 3 y que queden plazas. La entrada es libre; el jefe puede expulsar a quien quiera.',

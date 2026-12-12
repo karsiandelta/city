@@ -602,16 +602,30 @@ const Solo = (() => {
   const BANDAS = ['Los del Muelle', 'La Vieja Guardia', 'Hermanos de la Ribera', 'Los Tranquilos', 'Sombras del Faro', 'La Cuadrilla'];
   async function bandas(id, j) {
     if (!j.banda) {
-      const k = await uno(`select b.id, b.nombre from public.bandas b where (select count(*) from public.jugadores x where x.banda = b.id) < 8 order by random() limit 1`);
+      const k = await uno(`select b.id, b.nombre from public.bandas b
+        where (select count(*) from public.jugadores x where x.banda = b.id) < least(8, (select plazas from public.sedes s where s.id = b.sede)) order by random() limit 1`);
       const total = await uno(`select count(*)::int as n from public.bandas`);
       if (j.nivel >= 4 && j.dinero > 1600 && total.n < 4 && (j.caracter === 'pillo' || Math.random() < 0.2)) {
         const libre = BANDAS.find((n) => true) && baraja(BANDAS)[0];
-        if (await intenta(id, 'crear_banda', { p_nombre: libre, p_lema: '' })) { await di(id, `He fundado «${libre}». Quien quiera entrar, que se apunte.`); return true; }
+        const sede = j.dinero > 5200 ? 'bar' : j.dinero > 3200 ? 'almacen' : 'garaje';
+        if (await intenta(id, 'crear_banda', { p_nombre: libre, p_lema: '', p_sede: sede })) { await di(id, `He fundado «${libre}». Quien quiera entrar, que se apunte.`); return true; }
       }
       return !!k && Math.random() < 0.5 && intenta(id, 'unirse_banda', { p_banda: k.id });
     }
-    const mia = await uno(`select b.*, (b.jefe = $1) as jefe_yo from public.bandas b where b.id = $2`, [id, j.banda]);
+    const mia = await uno(`select b.*, (b.jefe = $1) as jefe_yo, (select count(*)::int from public.jugadores x where x.banda = b.id) as somos,
+        (select plazas from public.sedes s where s.id = b.sede) as plazas from public.bandas b where b.id = $2`, [id, j.banda]);
     if (!mia) return false;
+    // Pasarse por la sede una vez al día y, de vez en cuando, decir algo en la sala
+    if (Math.random() < 0.5 && await intenta(id, 'reunirse')) {
+      if (Math.random() < 0.5) await intenta(id, 'decir_banda', { p_texto: elige(['Buenas. ¿Qué se cuece hoy?', 'Paso un rato por aquí y sigo con lo mío.', '¿Alguien entrena luego? Me apunto.',
+        'He visto a los de la otra banda rondando. Ojo.', 'Si hace falta aportar a los fondos, avisad.', '¿Cuándo es la próxima guerra? Tengo ganas.', 'Aquí se está mejor que en casa.']) });
+      return true;
+    }
+    // Si la sede se queda pequeña y hay fondos, el jefe muda la banda a una mayor
+    if (mia.jefe_yo && mia.somos >= mia.plazas - 1) {
+      const mejor = await uno(`select id, nombre from public.sedes where plazas > $1 and precio <= $2 order by plazas limit 1`, [mia.plazas, mia.fondos - 500]);
+      if (mejor && await intenta(id, 'mudar_sede', { p_sede: mejor.id })) { await di(id, `«${mia.nombre}» se muda: ahora nos reunimos en ${mejor.nombre.toLowerCase()}.`); return true; }
+    }
     if (mia.jefe_yo && mia.fondos >= 900 && Math.random() < 0.25) {
       const r = await uno(`select id, nombre from public.bandas where id <> $1 order by random() limit 1`, [mia.id]);
       if (r && await intenta(id, 'declarar_guerra', { p_banda: r.id })) { await di(id, `«${mia.nombre}» está en guerra con «${r.nombre}». Avisados quedáis.`); return true; }

@@ -150,7 +150,21 @@ const accionesExtra = {
     const c = await rpc('vender_acciones', { p_valor: form.dataset.clave, p_cantidad: entero(form.cantidad.value) });
     avisar(`Venta hecha: cobras ${dinero(c)}.`);
   },
-  async crearBanda(form) { await rpc('crear_banda', { p_nombre: form.nombre.value, p_lema: form.lema.value }); avisar('Banda fundada. Ahora, a reclutar.'); },
+  async crearBanda(form) {
+    const args = { p_nombre: form.nombre.value, p_lema: form.lema.value };
+    if (!sinV13 && form.sede) args.p_sede = form.sede.value;
+    await rpc('crear_banda', args); avisar('Banda fundada. Ahora, a reclutar.');
+  },
+  async mudarSede(_, d) {
+    const s = ciudad.sedes.find((x) => x.id === d.id);
+    if (!confirm(`¿Mudar la banda a ${s ? s.nombre : 'la nueva sede'}? Se paga con los fondos de la banda${s ? ` (${dinero(s.precio)})` : ''}.`)) throw new Error('La banda se queda donde está.');
+    await rpc('mudar_sede', { p_sede: d.id }); avisar(`Mudanza hecha: la banda se reúne ahora en ${s ? s.nombre : 'su nueva sede'}.`);
+  },
+  async reunirse() {
+    const r = await rpc('reunirse');
+    avisar(`Un rato en ${r.sede} con los tuyos: +${r.animo} de felicidad${r.descanso ? ` y +${r.descanso} de energía` : ''}.`);
+  },
+  async decirBanda(form) { await rpc('decir_banda', { p_texto: form.texto.value }); form.texto.value = ''; },
   async unirseBanda(_, d) { await rpc('unirse_banda', { p_banda: d.id }); avisar('Ya eres de la banda.'); },
   async salirBanda() {
     if (!confirm('¿Seguro que quieres dejar la banda?')) throw new Error('Sigues en la banda.');
@@ -252,6 +266,30 @@ function htmlResumen(j, b) {
     </article>`}
     ${sinV10 ? '' : htmlMedallas(j)}
     ${htmlInvitar(j)}`;
+}
+
+// ---------- La sede de la banda y su sala de reuniones ----------
+function htmlSede(j, mia, s, soyJefe, datosSede, somos) {
+  const hoy = diaTexto(j.reunion_dia) === hoyTexto();
+  const fuera = minutosCarcel(j) > 0 || minutosHospital(j) > 0 || enViaje(j);
+  const charla = ciudad.charla.filter((m) => m.banda === mia.id).slice(0, 40).reverse();
+  const otras = ciudad.sedes.filter((x) => x.id !== s.id);
+  return `<h3 class="titulo-seccion">${s.icono} La sede: ${esc(s.nombre)}</h3>
+    <section class="tarjeta sede">
+      <p>${esc(s.detalle)}</p>
+      <p class="nota">${datosSede(s)}.</p>
+      <button data-accion="reunirse" ${hoy || fuera ? 'disabled' : ''}>${hoy ? 'Ya te has pasado hoy' : fuera ? 'Ahora no puedes ir' : `Pasarte por la sede (+${s.animo} 🙂${s.descanso ? ` +${s.descanso} ⚡` : ''})`}</button>
+      <h4>Sala de reuniones <small>solo la leen los miembros</small></h4>
+      <ul class="charla" id="charla-banda">${charla.length ? charla.map((m) => `<li class="${m.jugador === j.id ? 'mio' : ''}${m.jugador ? '' : ' aviso-sala'}">
+        <strong>${esc(m.nombre)}</strong> ${esc(m.texto)}</li>`).join('') : '<li class="nota">Nadie ha dicho nada todavía. Rompe el hielo.</li>'}</ul>
+      <form data-form="decirBanda" class="fila"><input name="texto" maxlength="200" required placeholder="Escribe a tu banda…" aria-label="Mensaje para la banda"><button>Enviar</button></form>
+    </section>
+    ${soyJefe ? `<details class="tarjeta mudanza"><summary>Mudar la banda a otra sede</summary>
+      <p class="nota">Se paga con los fondos de la banda (${dinero(mia.fondos)}). Lo pagado por la sede anterior no se recupera.</p>
+      <ul class="encargos">${otras.map((x) => { const pide = somos > x.plazas ? `Sois ${somos}` : mia.fondos < x.precio ? 'Faltan fondos' : '';
+        return `<li><span class="encargo-icono">${x.icono}</span>
+          <span class="encargo-texto"><strong>${esc(x.nombre)}</strong><small>${datosSede(x)}</small></span>
+          <button data-accion="mudarSede" data-id="${x.id}" class="plano" ${pide ? 'disabled' : ''}>${pide || (x.precio ? dinero(x.precio) : 'Gratis')}</button></li>`; }).join('')}</ul></details>` : ''}`;
 }
 
 // ---------- Invitar amigos ----------
@@ -703,21 +741,30 @@ function htmlBanda(j) {
   const guerraDe = (id) => ciudad.guerras.find((g) => !g.cerrada && new Date(g.fin) > new Date() && (g.atacante === id || g.defensora === id));
   const mia = ciudad.bandas.find((k) => k.id === j.banda);
   const lista = [...ciudad.bandas].sort((a, c) => c.respeto - a.respeto);
+  const sedeDe = (k) => ciudad.sedes.find((s) => s.id === k.sede) || { id: '', nombre: 'Sin sede', icono: '🤝', detalle: '', precio: 0, plazas: 12, animo: 0, descanso: 0, botin: 20 };
+  const datosSede = (s) => `${s.plazas} miembros · reunirse da +${s.animo} 🙂${s.descanso ? ` y +${s.descanso} ⚡` : ''} · si perdéis una guerra, os quitan el ${s.botin} % de los fondos`;
 
   if (!mia) {
     return `
-      <p class="nota">Una banda es un grupo de hasta 12 vecinos que se cubren las espaldas: no os podéis atacar entre vosotros, sumáis respeto con cada pelea ganada y podéis declarar la guerra a otra banda.</p>
+      <p class="nota">Una banda es un grupo de vecinos que se cubren las espaldas: no os podéis atacar entre vosotros, sumáis respeto con cada pelea ganada y podéis declarar la guerra a otra banda.</p>
       <h3 class="titulo-seccion">🤝 Bandas de la ciudad</h3>
       ${lista.length ? `<ul class="rivales">${lista.map((k) => { const n = miembrosDe(k.id).length; return `<li class="rival">
-        <div class="rival-quien"><strong>${esc(k.nombre)}</strong> <span class="nota">${n}/12 miembros · respeto ${k.respeto}</span>
+        <div class="rival-quien"><strong>${esc(k.nombre)}</strong> <span class="nota">${sedeDe(k).icono} ${n}/${sedeDe(k).plazas} miembros · respeto ${k.respeto}</span>
           <small>${k.lema ? `«${esc(k.lema)}» · ` : ''}jefe: ${esc(nombreDe(k.jefe) || 'nadie')}</small></div>
-        <div class="rival-botones"><button data-accion="unirseBanda" data-id="${k.id}" ${nivel(j) < 3 || n >= 12 ? 'disabled' : ''}>${nivel(j) < 3 ? 'Nivel 3' : n >= 12 ? 'Completa' : 'Unirme'}</button></div>
+        <div class="rival-botones"><button data-accion="unirseBanda" data-id="${k.id}" ${nivel(j) < 3 || n >= sedeDe(k).plazas ? 'disabled' : ''}>${nivel(j) < 3 ? 'Nivel 3' : n >= sedeDe(k).plazas ? 'Completa' : 'Unirme'}</button></div>
       </li>`; }).join('')}</ul>` : '<p class="nota vacio">Todavía no hay ninguna banda. Funda la primera.</p>'}
       <h3 class="titulo-seccion">Fundar una banda</h3>
       <form data-form="crearBanda" class="tarjeta columna">
         <p class="nota">Pide nivel 4 y ${dinero(1000)}, que quedan como fondos de la banda.</p>
         <label>Nombre <input name="nombre" minlength="3" maxlength="24" required></label>
         <label>Lema <input name="lema" maxlength="80" placeholder="Opcional"></label>
+        ${sinV13 ? '' : `<fieldset class="sedes"><legend>¿Dónde os vais a reunir?</legend>
+          ${ciudad.sedes.map((s, i) => `<label class="sede-opcion${j.dinero < 1000 + s.precio ? ' cara' : ''}">
+            <input type="radio" name="sede" value="${s.id}" ${i === 0 ? 'checked' : ''} ${j.dinero < 1000 + s.precio ? 'disabled' : ''}>
+            <span class="exp-icono">${s.icono}</span>
+            <span><strong>${esc(s.nombre)}</strong> <em>${s.precio ? `+${dinero(s.precio)}` : 'gratis'}</em>
+              <small>${esc(s.detalle)}</small><small>${datosSede(s)}</small></span></label>`).join('')}
+          <p class="nota">La sede se paga aparte al fundar. Más adelante el jefe puede mudar la banda con los fondos comunes.</p></fieldset>`}
         <button ${nivel(j) < 4 || j.dinero < 1000 ? 'disabled' : ''}>${nivel(j) < 4 ? 'Necesitas nivel 4' : j.dinero < 1000 ? 'Te faltan fondos' : 'Fundar banda'}</button>
       </form>`;
   }
@@ -733,8 +780,9 @@ function htmlBanda(j) {
       <div class="elec-cab"><h3>🤝 ${esc(mia.nombre)}</h3><span class="chip">${soyJefe ? 'Eres el jefe' : `Jefe: ${esc(nombreDe(mia.jefe) || 'nadie')}`}</span></div>
       ${mia.lema ? `<p class="nota">«${esc(mia.lema)}»</p>` : ''}
       <div class="datos-fila"><div><dt>Respeto</dt><dd>${mia.respeto}</dd></div><div><dt>Fondos</dt><dd>${dinero(mia.fondos)}</dd></div>
-        <div><dt>Miembros</dt><dd>${miembrosDe(mia.id).length}/12</dd></div></div>
+        <div><dt>Miembros</dt><dd>${miembrosDe(mia.id).length}/${sedeDe(mia).plazas}</dd></div></div>
     </section>
+    ${sinV13 ? '' : htmlSede(j, mia, sedeDe(mia), soyJefe, datosSede, miembrosDe(mia.id).length)}
     ${g ? `<section class="tarjeta expedicion lista"><span class="exp-icono">⚔</span>
       <div><h3>En guerra con ${esc(nombreB(rival))}: ${mios} – ${suyos}</h3>
         <p class="nota">Termina en ${quedan(g.fin)}. Cada pelea ganada a uno de los suyos es un punto. Quien gane se lleva el 20 % de los fondos de la otra y 10 de respeto.</p></div></section>` : ''}

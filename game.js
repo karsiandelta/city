@@ -100,6 +100,7 @@ let errorCarga = null;
 })();
 function leerInvitacion() { try { return localStorage.getItem('invitacion') || ''; } catch (e) { return ''; } }
 const URL_JUEGO = 'https://karsiandelta.github.io/city/';
+let sinV13 = false;                              // faltan las sedes de las bandas (versión 13)
 let sinV11 = false;                              // faltan mejoras del vehículo, armas, premio diario y misiones (versión 11)
 let sinV10 = false;                              // faltan viajes, bandas, estudios, bolsa y medallas (versión 10)
 let sinV9 = false;                               // falta el combate (versión 9)
@@ -259,6 +260,10 @@ async function cargar() {
   const v11 = await Promise.all(T11.map((t) => (t === 'arsenal' ? sb.from(t).select('*') : sb.from(t).select('*').order('orden'))));
   sinV11 = v11.some((r) => r.error);
   T11.forEach((t, i) => { extra[t] = sinV11 ? [] : v11[i].data; });
+  const v13 = await Promise.all([sb.from('sedes').select('*').order('orden'), sb.from('charla').select('*').order('id', { ascending: false }).limit(120)]);
+  sinV13 = !!v13[0].error;
+  extra.sedes = sinV13 ? [] : v13[0].data;
+  extra.charla = sinV13 || v13[1].error ? [] : v13[1].data;
   ciudad = { ...extra, combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };

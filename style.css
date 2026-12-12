@@ -624,14 +624,14 @@ a { color: var(--albero); }
 .hoy { display: grid; gap: 10px; }
 .racha { display: flex; gap: 6px; }
 .racha i { flex: 1; max-width: 44px; aspect-ratio: 1; display: grid; place-items: center; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums;
-  border-radius: 8px; background: var(--hundido); border: 1px solid var(--borde); color: var(--tenue); }
-.racha i.hecho { background: var(--acento); border-color: var(--acento); color: #fff; }
+  border-radius: 8px; background: var(--hundido); border: 1px solid var(--borde); color: var(--suave); }
+.racha i.hecho { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); }
 .racha i.gordo { border-style: dashed; }
 .progreso { display: block; height: 6px; margin-top: 5px; border-radius: 999px; background: var(--hundido); border: 1px solid var(--borde); overflow: hidden; }
 .progreso i { display: block; height: 100%; background: var(--acento); }
 .misiones li.lista .progreso i { background: #2e9d5b; }
 .encargos li.cobrada { opacity: .6; }
-.titulo-seccion small { font-weight: 400; color: var(--tenue); }
+.titulo-seccion small { font-weight: 400; color: var(--suave); }
 .lugar-datos s { opacity: .55; margin-left: 4px; }
 
 /* ---------- Invitar amigos ---------- */
@@ -639,3 +639,21 @@ a { color: var(--albero); }
 .invitar .enlace { width: 100%; font-size: .9em; }
 a.boton { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; border-radius: 10px;
   border: 1px solid var(--borde); color: var(--acento); text-decoration: none; font-weight: 600; }
+
+/* ---------- Sede de la banda ---------- */
+.sedes { border: 1px solid var(--borde); border-radius: 12px; padding: 10px; display: grid; gap: 8px; margin: 0; }
+.sedes legend { padding: 0 6px; font-weight: 700; }
+.sede-opcion { display: grid; grid-template-columns: auto auto 1fr; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--borde); border-radius: 10px; cursor: pointer; }
+.sede-opcion:has(input:checked) { border-color: var(--acento); background: var(--hundido); }
+.sede-opcion.cara { opacity: .5; cursor: not-allowed; }
+.sede-opcion em { font-style: normal; color: var(--acento); font-weight: 600; }
+.sede-opcion small { display: block; color: var(--suave); }
+.sede { display: grid; gap: 10px; }
+.sede h4 { margin: 6px 0 0; }
+.sede h4 small { font-weight: 400; color: var(--suave); }
+.charla { list-style: none; margin: 0; padding: 8px; max-height: 240px; overflow-y: auto; display: grid; gap: 6px;
+  background: var(--hundido); border: 1px solid var(--borde); border-radius: 10px; overflow-wrap: anywhere; }
+.charla li.mio strong { color: var(--acento); }
+.charla li.aviso-sala { color: var(--suave); font-size: .92em; }
+.sede form input { flex: 1; min-width: 0; }
+.mudanza summary { cursor: pointer; font-weight: 600; }
