@@ -539,6 +539,58 @@ const Solo = (() => {
     const flojo = ['fuerza', 'defensa', 'velocidad', 'destreza'].sort((a, b) => j[a] - j[b])[Math.random() < 0.6 ? 0 : azar(4)];
     return intenta(id, 'entrenar', { p_atributo: flojo });
   }
+  // Tratos con otros vecinos: responde a propuestas y préstamos, se apunta a los golpes de su banda y puja en subastas
+  async function tratos(id, j) {
+    const pr = await uno(`select p.tipo, x.nombre from public.propuestas p join public.jugadores x on x.id = p.de where p.a = $1 limit 1`, [id]);
+    if (pr) return intenta(id, 'responder_propuesta', { p_nombre: pr.nombre, p_tipo: pr.tipo, p_acepta: Math.random() < 0.7 });
+    const of = await uno(`select id, cantidad, devolver from public.prestamos where a = $1 and estado = 'ofrecido' limit 1`, [id]);
+    if (of) return intenta(id, 'responder_prestamo', { p_id: of.id, p_acepta: of.devolver <= of.cantidad * 1.25 && Math.random() < 0.8 });
+    const debo = await uno(`select id, devolver from public.prestamos where a = $1 and estado in ('activo', 'moroso') limit 1`, [id]);
+    if (debo && j.dinero >= debo.devolver) return intenta(id, 'devolver_prestamo', { p_id: debo.id });
+    if (j.banda && j.nivel >= 4 && j.oficio !== 'policia') {
+      const plan = await uno(`select tipo, jefe, equipo from public.planes where banda = $1`, [j.banda]);
+      if (plan) {
+        const eq = plan.equipo || {};
+        if (plan.jefe === id && Object.keys(eq).length >= (plan.tipo === 'joyeria' ? 3 : 4)) return intenta(id, 'ejecutar_golpe');
+        if (!eq[id] && j.energia >= 30) {
+          const libre = ['conductor', 'vigilante', 'cerrajero', 'musculo'].find((p) => !Object.values(eq).includes(p));
+          if (libre) return intenta(id, 'apuntarse_golpe', { p_papel: libre });
+        }
+      } else if (Math.random() < 0.15 && (await uno(`select count(*)::int as n from public.jugadores where banda = $1`, [j.banda])).n >= 3) {
+        return intenta(id, 'planear_golpe', { p_tipo: 'joyeria' });
+      }
+    }
+    if (j.dinero > 600 && Math.random() < 0.3) {
+      const s = await uno(`select id, salida, puja, pujador from public.subastas where not cerrada and fin > now() and vendedor <> $1 and (pujador is null or pujador <> $1) order by random() limit 1`, [id]);
+      if (s) { const min = s.pujador ? s.puja + Math.max(1, Math.floor(s.puja / 20)) : s.salida; if (min <= j.dinero * 0.4) return intenta(id, 'pujar', { p_subasta: s.id, p_cantidad: min }); }
+    }
+    return false;
+  }
+
+  // Oficio y propiedades: cobra rentas, compra algún inmueble, elige oficio a nivel 5 y lo ejerce
+  async function carrera(id, j) {
+    if (await uno(`select 1 as x from public.propiedades where jugador = $1 and recogido < now() - interval '1 hour' limit 1`, [id])) return intenta(id, 'recoger_rentas');
+    if (j.nivel >= 5 && !j.oficio && Math.random() < 0.6) {
+      const o = j.caracter === 'pillo' || j.fama >= 10 ? elige(['comerciante', 'mecanico']) : elige(['comerciante', 'mecanico', 'medico', 'policia']);
+      return intenta(id, 'elegir_oficio', { p_oficio: o });
+    }
+    if (j.oficio === 'medico' && j.energia >= 10) {
+      const p = await uno(`select nombre from public.jugadores where id <> $1 and hospital_hasta > now() order by random() limit 1`, [id]);
+      if (p) return intenta(id, 'atender', { p_nombre: p.nombre });
+    }
+    if (j.oficio === 'policia' && j.energia >= 30 && Math.random() < 0.6) {
+      const p = await uno(`select nombre from public.jugadores where id <> $1 and fama >= 20 and (carcel_hasta is null or carcel_hasta < now())
+        and (hospital_hasta is null or hospital_hasta < now()) and viaje_destino is null and (escudo_hasta is null or escudo_hasta < now()) order by random() limit 1`, [id]);
+      if (p) return intenta(id, 'detener', { p_nombre: p.nombre });
+    }
+    if (j.dinero > 1500 && Math.random() < 0.3) {
+      const i = await uno(`select i.id from public.inmuebles i where i.nivel <= $2 and i.precio <= $3
+        and not exists (select 1 from public.propiedades p where p.jugador = $1 and p.inmueble = i.id) order by i.precio desc limit 1`, [id, j.nivel, Math.floor(j.dinero * 0.6)]);
+      if (i) return intenta(id, 'comprar_inmueble', { p_inmueble: i.id });
+    }
+    return false;
+  }
+
   // De vez en cuando un vecino con ahorros se compra un arma, una protección o una mejora para su vehículo
   async function equiparse(id, j) {
     if (j.nivel < 3 || j.dinero < 400) return false;
@@ -750,6 +802,8 @@ const Solo = (() => {
     // De noche casi todos duermen; los trasnochadores, algo menos
     if (f === 'noche' && Math.random() > (c === 'fiestero' || c === 'pillo' ? 0.35 : 0.08)) return;
 
+    // De vez en cuando atiende sus tratos (propuestas, préstamos, golpes de banda, pujas) y su carrera (oficio, rentas)
+    if (Math.random() < 0.2 && (await tratos(id, j) || await carrera(id, j))) return;
     if (j.dinero < 25 && j.banco > 0 && await intenta(id, 'retirar', { p_cantidad: Math.min(j.banco, 120) })) return;
     if (!j.casa && j.dinero >= 20) {
       const casa = await uno(`select e.id from public.edificios e where e.barrio = $1 and e.tipo = 'vivienda'
@@ -808,8 +862,8 @@ const Solo = (() => {
       industria: () => industria(id, j),
       golpe: () => golpe(id, j),
       rasca: () => intenta(id, 'rasca'),
-      banco: () => banco(id, j),
-      caprichos: () => caprichos(id, j),
+      banco: async () => (await carrera(id, j)) || banco(id, j),
+      caprichos: async () => (await tratos(id, j)) || caprichos(id, j),
       mejorar: () => buscaTrabajo(id, j, true),
       gobernar: () => gobernar(id, j),
       politica: () => politica(id, j),

@@ -100,6 +100,8 @@ let errorCarga = null;
 })();
 function leerInvitacion() { try { return localStorage.getItem('invitacion') || ''; } catch (e) { return ''; } }
 const URL_JUEGO = 'https://karsiandelta.github.io/city/';
+let sinV15 = false;                              // faltan golpes en equipo, subastas, préstamos y vínculos (versión 15)
+let sinV14 = false;                              // faltan propiedades, temporadas, oficios y concurso (versión 14)
 let sinV13 = false;                              // faltan las sedes de las bandas (versión 13)
 let sinV11 = false;                              // faltan mejoras del vehículo, armas, premio diario y misiones (versión 11)
 let sinV10 = false;                              // faltan viajes, bandas, estudios, bolsa y medallas (versión 10)
@@ -118,8 +120,29 @@ const dinero = (n) => `${Math.floor(n)} ¤`;
 const AVISO_DB = 'La base de datos no está actualizada: hay que ejecutar de nuevo el script schema.sql en Supabase.';
 
 let avisoTimer;
+// Sonidos: tres tonos sencillos hechos con el propio navegador (se pueden apagar en Mi vida › Resumen)
+let audio = null;
+function sonidoActivo() { try { return localStorage.getItem('sonido') !== 'no'; } catch (e) { return true; } }
+function sonar(tipo) {
+  if (!sonidoActivo()) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const notas = { moneda: [988, 1319], logro: [523, 659, 784, 1047], mal: [220, 165] }[tipo] || [660];
+    notas.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.09;
+      o.type = tipo === 'mal' ? 'sawtooth' : 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.18);
+    });
+  } catch (e) { /* sin sonido */ }
+}
 function avisar(msg) {
   const el = $('#aviso');
+  const m = String(msg);
+  sonar(/pillado|tumbado|escapa|No |no te llega|Error|cárcel|hospital/i.test(m) && !/\+\d/.test(m) ? 'mal'
+    : /Misión cumplida|Premio|Has ganado|temporada|cofre|Banda fundada|Enhorabuena|nivel/i.test(m) ? 'logro'
+    : /\+\s?\d|¤/.test(m) ? 'moneda' : 'toque');
+  el.classList.remove('salta'); void el.offsetWidth; el.classList.add('salta');
   el.textContent = msg;
   el.classList.add('visible');
   clearTimeout(avisoTimer);
@@ -150,7 +173,7 @@ const miTienda = () => (yo() ? ciudad.tiendas.find((t) => t.dueno === yo().id) :
 const ofertasDe = (t) => ciudad.ofertas.filter((o) => o.tienda === t.id);
 const productoPorId = (id) => ciudad.productos.find((p) => p.id === id);
 const barriosLibres = () => ciudad.barrios.filter((b) => !b.alcalde);
-const energiaMax = (j) => (j.casa ? CFG.energiaConCasa + 5 * (j.casa_nivel || 0) : CFG.energiaSinCasa) + (j.forma || 0);
+const energiaMax = (j) => (j.casa ? CFG.energiaConCasa + 5 * (j.casa_nivel || 0) : CFG.energiaSinCasa) + (j.forma || 0) + (j.pareja ? 5 : 0);
 const nivel = (j) => Math.min(10, 1 + Math.floor((j.xp || 0) / 100));
 const esBasico = (p) => (p.basico === undefined ? p.id <= 5 : p.basico);
 
@@ -264,6 +287,16 @@ async function cargar() {
   sinV13 = !!v13[0].error;
   extra.sedes = sinV13 ? [] : v13[0].data;
   extra.charla = sinV13 || v13[1].error ? [] : v13[1].data;
+  const T14 = ['inmuebles', 'propiedades', 'temporadas', 'semanas'];
+  const v14 = await Promise.all([sb.from('inmuebles').select('*').order('orden'), sb.from('propiedades').select('*'),
+    sb.from('temporadas').select('*').order('n', { ascending: false }).limit(3), sb.from('semanas').select('*').order('semana', { ascending: false }).limit(3)]);
+  sinV14 = v14.some((r) => r.error);
+  T14.forEach((t, i) => { extra[t] = sinV14 ? [] : v14[i].data; });
+  const T15 = ['planes', 'subastas', 'prestamos', 'propuestas'];
+  const v15 = await Promise.all([sb.from('planes').select('*'), sb.from('subastas').select('*').order('id', { ascending: false }).limit(60),
+    sb.from('prestamos').select('*').order('id', { ascending: false }).limit(200), sb.from('propuestas').select('*')]);
+  sinV15 = v15.some((r) => r.error);
+  T15.forEach((t, i) => { extra[t] = sinV15 ? [] : v15[i].data; });
   ciudad = { ...extra, combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
@@ -344,6 +377,8 @@ const acciones = {
     avisar(b.alcalde === j.id ? `Se te ha adjudicado ${b.nombre}. ¡Eres su alcalde!` : `Bienvenido a ${b.nombre}.`);
   },
 
+  verVecino(_, d) { vista = { pagina: 'vecino', id: d.id, antes: vista.pagina === 'vecino' ? vista.antes : vista }; },
+  volverDeVecino() { vista = vista.antes || { pagina: 'ranking' }; },
   ir(_, d) { vista = { pagina: d.pagina, barrio: d.pagina === 'barrio' && yo() ? yo().barrio : null, seccion: d.seccion || 'lugares' }; },
   verBarrio(_, d) { vista = { pagina: 'barrio', barrio: Number(d.barrio), seccion: 'lugares' }; },
   seccion(_, d) { if (d.pagina) vista.pagina = d.pagina; vista.seccion = d.seccion; },
@@ -432,7 +467,7 @@ const acciones = {
   },
 };
 Object.assign(acciones, accionesExtra);
-const SOLO_VISTA = ['ir', 'verBarrio', 'seccion'];
+const SOLO_VISTA = ['ir', 'verBarrio', 'seccion', 'verVecino', 'volverDeVecino', 'cerrarAusencia', 'alternarSonido'];
 
 // ---------- Mapa de la ciudad ----------
 // La ciudad son dos orillas separadas por un río. En pantallas anchas se dibuja
@@ -1067,6 +1102,7 @@ function htmlRanking() {
   const buscados = ciudad.jugadores.filter((x) => x.fama > 0).sort((a, c) => c.fama - a.fama).slice(0, 10);
   const medalla = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
   return `
+    ${sinV14 ? '' : htmlTemporada(j)}
     <h2 class="titulo-seccion">🏆 Barrios más prósperos</h2>
     <p class="nota">La prosperidad suma los fondos, el valor del almacén, los edificios, las tiendas y los vecinos.</p>
     <div class="tabla-marco"><table>
@@ -1087,7 +1123,7 @@ function htmlRanking() {
     <div class="tabla-marco"><table>
       <thead><tr><th></th><th>Jugador</th><th>Barrio</th><th>Nivel</th><th>Patrimonio</th></tr></thead>
       <tbody>${jugadores.map(({ x, p }, i) => `<tr class="${j && j.id === x.id ? 'mio' : ''}">
-        <td>${medalla(i)}</td><td>${esc(x.nombre)}</td><td>${esc((barrioPorId(x.barrio) || {}).nombre || '')}</td>
+        <td>${medalla(i)}</td><td><button data-accion="verVecino" data-id="${x.id}" class="enlace-nombre">${esc(x.nombre)}</button></td><td>${esc((barrioPorId(x.barrio) || {}).nombre || '')}</td>
         <td>${nivel(x)}</td><td>${dinero(p)}</td></tr>`).join('')}</tbody>
     </table></div>
     ${tiendas.length ? `
@@ -1103,7 +1139,7 @@ function htmlRanking() {
     <div class="tabla-marco"><table>
       <thead><tr><th></th><th>Jugador</th><th>Barrio</th><th>Fama</th><th>Rango</th></tr></thead>
       <tbody>${buscados.map((x, i) => `<tr class="${j && j.id === x.id ? 'mio' : ''}">
-        <td>${medalla(i)}</td><td>${esc(x.nombre)}</td><td>${esc((barrioPorId(x.barrio) || {}).nombre || '')}</td>
+        <td>${medalla(i)}</td><td><button data-accion="verVecino" data-id="${x.id}" class="enlace-nombre">${esc(x.nombre)}</button></td><td>${esc((barrioPorId(x.barrio) || {}).nombre || '')}</td>
         <td>${x.fama}</td><td>${rangoCriminal(x.fama)}</td></tr>`).join('')}</tbody>
     </table></div>` : ''}`;
 }
@@ -1116,7 +1152,10 @@ function pintar() {
     : null;
 
   $('#estado-jugador').innerHTML = htmlCabecera();
-  $('#medidores').innerHTML = htmlMedidores();
+  $('#medidores').innerHTML = htmlMedidores() + (yo() && !sinV14 ? htmlEventoCiudad() : '');
+  // El monedero da un saltito cuando cambia el dinero
+  const jj = yo();
+  if (jj) { if (pintar.dinero !== undefined && pintar.dinero !== jj.dinero) { const m = $('.monedero'); if (m) m.classList.add(jj.dinero > pintar.dinero ? 'sube' : 'baja'); } pintar.dinero = jj.dinero; }
   $('#nav').innerHTML = htmlNav();
   const j = yo();
   document.body.classList.toggle('con-nav', !!j);
@@ -1147,6 +1186,7 @@ function pintar() {
       : vista.pagina === 'tiendas' ? htmlTiendas()
       : vista.pagina === 'mercado' ? htmlMercado()
       : vista.pagina === 'ranking' ? htmlRanking()
+      : vista.pagina === 'vecino' ? htmlVecino()
       : htmlMapa());
   }
   $('#app').innerHTML = html;
@@ -1273,6 +1313,8 @@ document.addEventListener('submit', (ev) => {
     estabaFuera = fuera;
     // Viajes: la cuenta atrás y el aviso de llegada
     const enRuta = !!(j && j.viaje_hasta && new Date(j.viaje_hasta) > new Date());
+    const ce = $('#cuenta-evento'); const ev = sinV14 ? null : eventoCiudadEn(new Date());
+    if (ce && ev) ce.textContent = quedan(ev.fin); else if (!!ce !== !!ev && yo()) pintar();
     const cv = $('#cuenta-viaje');
     if (cv && enRuta) cv.textContent = quedan(j.viaje_hasta);
     if (estabaEnRuta && !enRuta && j && j.viaje_destino && !ocupado) {

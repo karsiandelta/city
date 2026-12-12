@@ -657,3 +657,19 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; mi
 .charla li.aviso-sala { color: var(--suave); font-size: .92em; }
 .sede form input { flex: 1; min-width: 0; }
 .mudanza summary { cursor: pointer; font-weight: 600; }
+
+/* ---------- Versión 14: evento, objetivo, ausencia, cofre, vitrina ---------- */
+.evento-ciudad { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--acento); color: var(--acento-tinta); font-size: .9em; line-height: 1.3; }
+.objetivo ul, .ausencia ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.ausencia { display: grid; gap: 10px; border-color: var(--acento); }
+.cofre { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
+.cofre h3 { margin: 0; }
+.enlace-nombre { all: unset; cursor: pointer; font-weight: 600; text-decoration: underline; text-decoration-color: var(--borde); text-underline-offset: 3px; }
+.enlace-nombre:hover, .enlace-nombre:focus-visible { color: var(--acento); }
+.encargos li.lista { background: color-mix(in srgb, var(--acento) 8%, transparent); }
+@keyframes salta { 0% { transform: translateY(8px) scale(.96); } 60% { transform: translateY(-2px) scale(1.02); } 100% { transform: none; } }
+#aviso.salta { animation: salta .28s ease-out; }
+@keyframes brinco { 0%, 100% { transform: none; } 40% { transform: translateY(-4px) scale(1.12); } }
+.monedero.sube { animation: brinco .5s ease-out; color: var(--olivo); }
+.monedero.baja { animation: brinco .5s ease-out; color: var(--geranio); }
+@media (prefers-reduced-motion: reduce) { #aviso.salta, .monedero.sube, .monedero.baja { animation: none; } }

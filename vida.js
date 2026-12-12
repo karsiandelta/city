@@ -95,6 +95,45 @@ const accionesExtra = {
     const n = await rpc('canjear_invitacion', { p_nombre: form.nombre.value });
     avisar(`Bienvenida de parte de ${n}: +${dinero(100)}.`);
   },
+  async planearGolpe(_, d) { await rpc('planear_golpe', { p_tipo: d.id }); avisar('Golpe en preparación: avisa a la banda para que se apunten.'); },
+  async apuntarseGolpe(_, d) { await rpc('apuntarse_golpe', { p_papel: d.id }); avisar(`Dentro: vas de ${PAPELES[d.id].nombre.toLowerCase()}.`); },
+  async cancelarGolpe() { await rpc('cancelar_golpe'); avisar('Golpe cancelado.'); },
+  async ejecutarGolpe() {
+    const r = await rpc('ejecutar_golpe');
+    avisar(r.ok ? `Has ganado: golpe limpio entre ${r.gente}. Tu parte: +${dinero(r.parte)}.` : `🚔 Os han pillado: ${r.carcel} min de cárcel para los ${r.gente}.`);
+  },
+  async subastar(form) { await rpc('subastar', { p_hallazgo: form.hallazgo.value, p_salida: entero(form.salida.value) }); avisar('Objeto en subasta. A ver quién puja.'); },
+  async pujar(form) { await rpc('pujar', { p_subasta: Number(form.dataset.clave), p_cantidad: entero(form.cantidad.value) }); avisar('Puja hecha: el dinero queda retenido hasta que alguien te supere.'); },
+  async ofrecerPrestamo(form) {
+    await rpc('ofrecer_prestamo', { p_nombre: form.nombre.value, p_cantidad: entero(form.cantidad.value), p_interes: entero(form.interes.value), p_dias: entero(form.dias.value) });
+    avisar('Oferta enviada. El dinero queda apartado hasta que responda.');
+  },
+  async responderPrestamo(_, d) { await rpc('responder_prestamo', { p_id: Number(d.id), p_acepta: d.si === '1' }); avisar(d.si === '1' ? 'Préstamo aceptado: ya tienes el dinero.' : 'Oferta retirada.'); },
+  async devolverPrestamo(_, d) { const v = await rpc('devolver_prestamo', { p_id: Number(d.id) }); avisar(`Has devuelto ${dinero(v)}.`); },
+  async regalar(form) { await rpc('pagar', { p_nombre: form.nombre.value, p_cantidad: entero(form.cantidad.value) }); avisar(`Enviado: ${dinero(entero(form.cantidad.value))} para ${form.nombre.value}.`); },
+  async proponer(_, d) {
+    if (!confirm(d.tipo === 'pareja' ? `¿Pedirle matrimonio a ${d.nombre}? El anillo cuesta ${dinero(500)}.` : `¿Proponerle a ${d.nombre} ser socios? La notaría cuesta ${dinero(300)}.`)) throw new Error('Mejor otro día.');
+    await rpc('proponer', { p_nombre: d.nombre, p_tipo: d.tipo }); avisar('Propuesta enviada. Ahora, a esperar respuesta.');
+  },
+  async responderPropuesta(_, d) { await rpc('responder_propuesta', { p_nombre: d.nombre, p_tipo: d.tipo, p_acepta: d.si === '1' }); avisar(d.si === '1' ? (d.tipo === 'pareja' ? '💍 ¡Enhorabuena a los dos!' : '🤝 Enhorabuena: ya sois socios.') : 'Propuesta descartada.'); },
+  async romper(_, d) {
+    if (!confirm(d.tipo === 'pareja' ? '¿Seguro que quieres separarte?' : '¿Seguro que quieres disolver la sociedad?')) throw new Error('Todo sigue igual.');
+    await rpc('romper', { p_tipo: d.tipo }); avisar('Hecho.');
+  },
+  alternarSonido() { try { localStorage.setItem('sonido', sonidoActivo() ? 'no' : 'si'); } catch (e) { /* sin almacenamiento */ } if (sonidoActivo()) sonar('moneda'); },
+  cerrarAusencia() { ausenciaVista = true; },
+  async abrirCofre() { const c = await rpc('abrir_cofre'); avisar(`¡Cofre abierto! Premio: +${dinero(c)} y 40 de experiencia.`); },
+  async comprarInmueble(_, d) { await rpc('comprar_inmueble', { p_inmueble: d.id }); avisar('Propiedad comprada. Empieza a dar renta desde ya: pásate a cobrar.'); },
+  async recogerRentas() { const c = await rpc('recoger_rentas'); avisar(`Rentas cobradas: +${dinero(c)}.`); },
+  async elegirOficio(_, d) {
+    if (yo().oficio && !confirm(`Cambiar de oficio cuesta ${dinero(2000)}. ¿Seguro?`)) throw new Error('Sigues con tu oficio.');
+    await rpc('elegir_oficio', { p_oficio: d.id }); avisar(`Nuevo oficio: ${OFICIOS[d.id].nombre}. Enhorabuena.`);
+  },
+  async atender(_, d) { const c = await rpc('atender', { p_nombre: d.nombre }); avisar(`Alta firmada: +${dinero(c)}.`); },
+  async detener(_, d) {
+    const r = await rpc('detener', { p_nombre: d.nombre });
+    avisar(r.ok ? `Has ganado: ${r.nombre} detenido. Cobras +${dinero(r.premio)}.` : `${r.nombre} se te escapa y acabas 5 min en el hospital.`);
+  },
   async equipar(_, d) { await rpc('equipar', { p_arma: d.id }); avisar('Hecho.'); },
   async premioDiario() {
     const r = await rpc('premio_diario');
@@ -233,7 +272,9 @@ function htmlResumen(j, b) {
   }).join('');
 
   return `
+    ${sinV14 ? '' : htmlAusencia(j) + htmlObjetivo(j)}
     ${sinV11 ? '' : htmlHoy(j)}
+    ${sinV14 ? '' : htmlRentasMini(j)}
     <div class="rejilla">
       <article class="tarjeta">
         <h3>🏠 Casa</h3>
@@ -265,7 +306,337 @@ function htmlResumen(j, b) {
       <button data-accion="rasca" ${j.dinero < CFG.rasca ? 'disabled' : ''}>Rascar un boleto</button>
     </article>`}
     ${sinV10 ? '' : htmlMedallas(j)}
-    ${htmlInvitar(j)}`;
+    ${sinV15 ? '' : htmlVinculos(j)}
+    ${htmlInvitar(j)}
+    <p><button data-accion="alternarSonido" class="plano">${sonidoActivo() ? '🔊 Sonido: activado' : '🔇 Sonido: apagado'}</button></p>`;
+}
+
+// ---------- Eventos de ciudad (mismo calendario que el servidor, en hora universal) ----------
+const EVENTOS_CIUDAD = {
+  furgon: { icono: '🚚', nombre: 'Pasa el furgón blindado', efecto: 'los golpes dan un 50 % más' },
+  feria: { icono: '💼', nombre: 'Feria de empleo', efecto: 'los sueldos suben un 30 %' },
+  rebajas: { icono: '🏷', nombre: 'Rebajas en el mercado negro y el taller', efecto: 'armas y mejoras un 20 % más baratas' },
+  entrenador: { icono: '🏋', nombre: 'Entrenador invitado', efecto: 'cada sesión de gimnasio da un punto más' },
+};
+function eventoCiudadEn(d) {
+  const h = d.getUTCHours();
+  const slot = h === 12 || h === 13 ? 0 : h === 18 || h === 19 ? 1 : h === 21 || h === 22 ? 2 : null;
+  if (slot === null) return null;
+  const dia = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const doy = Math.round((dia - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5);
+  return { tipo: ['furgon', 'feria', 'rebajas', 'entrenador'][(doy * 3 + slot) % 4], fin: new Date(dia + [14, 20, 23][slot] * 36e5) };
+}
+function proximoEvento() {
+  const ahora = new Date();
+  for (let i = 0; i < 4; i++) for (const h of [12, 18, 21]) {
+    const t = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate() + i, h));
+    if (t > ahora) return { ...eventoCiudadEn(t), inicio: t };
+  }
+  return null;
+}
+function htmlEventoCiudad() {
+  const e = eventoCiudadEn(new Date());
+  if (!e) return '';
+  const x = EVENTOS_CIUDAD[e.tipo];
+  return `<div class="evento-ciudad">${x.icono} <strong>${x.nombre}</strong>: ${x.efecto} · quedan <span id="cuenta-evento">${quedan(e.fin)}</span></div>`;
+}
+
+// ---------- Mientras no estabas ----------
+let ausencia = null, ausenciaVista = false;
+function htmlAusencia(j) {
+  if (ausencia === null) {
+    let antes = 0;
+    try { antes = Number(localStorage.getItem(`visto:${j.id}`)) || 0; localStorage.setItem(`visto:${j.id}`, String(Date.now())); } catch (e) { /* sin almacenamiento */ }
+    ausencia = { desde: antes };
+  }
+  if (ausenciaVista || !ausencia.desde || Date.now() - ausencia.desde < 30 * 60000) return '';
+  const desde = new Date(ausencia.desde);
+  const cosas = [];
+  ciudad.combates.filter((c) => c.defensor === j.id && new Date(c.creado) > desde).slice(0, 4).forEach((c) => {
+    const quien = (ciudad.jugadores.find((x) => x.id === c.atacante) || {}).nombre || 'Alguien';
+    cosas.push(c.gana === true ? `🥊 ${esc(quien)} te atacó y te ganó${c.botin ? ` (te quitó ${dinero(c.botin)})` : ''}.` : `🥊 ${esc(quien)} te atacó y no pudo contigo.`);
+  });
+  // Solo lo que otros han hecho contigo: las líneas que empiezan por tu nombre son cosas que hiciste tú
+  const propio = (t) => { const resto = t.replace(/^\S+\s+(El agente\s+)?/, ''); return resto.startsWith(j.nombre) || t.startsWith(j.nombre); };
+  ciudad.registro.filter((r) => new Date(r.t) > desde && r.texto.includes(j.nombre) && !r.texto.startsWith('🥊') && !propio(r.texto)).slice(0, 5).forEach((r) => cosas.push(esc(r.texto)));
+  const rentas = rentasPendientes(j);
+  if (rentas > 0) cosas.push(`🔑 Tus propiedades han acumulado ${dinero(rentas)} de renta.`);
+  const guerra = ciudad.guerras.find((g) => !g.cerrada && (g.atacante === j.banda || g.defensora === j.banda) && j.banda);
+  if (guerra && new Date(guerra.creado || 0) > desde) cosas.push('⚔ Tu banda ha entrado en guerra.');
+  if (diaTexto(j.racha_dia) !== hoyTexto()) cosas.push('🎁 Tienes el premio diario sin recoger.');
+  const horas = Math.round((Date.now() - ausencia.desde) / 36e5);
+  return `<section class="tarjeta ausencia"><div class="elec-cab"><h3>👋 Mientras no estabas</h3><span class="chip">${horas >= 48 ? `${Math.round(horas / 24)} días` : horas >= 1 ? `${horas} h` : 'un rato'}</span></div>
+    ${cosas.length ? `<ul class="lista-simple">${cosas.map((c) => `<li>${c}</li>`).join('')}</ul>` : '<p class="nota">Todo tranquilo: nadie se ha metido contigo.</p>'}
+    <button data-accion="cerrarAusencia" class="plano">Entendido</button></section>`;
+}
+
+// ---------- Siguiente objetivo ----------
+function htmlObjetivo(j) {
+  const lineas = [];
+  const barra = (v, max) => `<span class="progreso"><i style="width:${Math.max(0, Math.min(100, Math.round(v * 100 / max)))}%"></i></span>`;
+  if (nivel(j) < 10) { const llevo = j.xp % 100; lineas.push(`<li>⭐ Te faltan <strong>${100 - llevo}</strong> de experiencia para el nivel ${nivel(j) + 1}${barra(llevo, 100)}</li>`); }
+  const tengoVeh = tengo('bici') || tengo('patinete') || tengo('coche');
+  const mias = sinV11 ? [] : ciudad.arsenal.filter((x) => x.jugador === j.id).map((x) => x.arma);
+  const props = ciudad.propiedades.filter((p) => p.jugador === j.id).map((p) => p.inmueble);
+  const cosas = [
+    ...ciudad.inmuebles.filter((i) => !props.includes(i.id) && nivel(j) >= i.nivel).map((i) => ({ n: `${i.icono} ${i.nombre}`, p: i.precio })),
+    ...(tengoVeh ? ciudad.mejoras.filter((m) => !(j.tuning || []).includes(m.id) && nivel(j) >= m.nivel).map((m) => ({ n: `${m.icono} ${m.nombre}`, p: m.precio })) : []),
+    ...ciudad.armas.filter((a) => !mias.includes(a.id) && nivel(j) >= a.nivel && (j.fama || 0) >= a.fama && j.oficio !== 'policia').map((a) => ({ n: `${a.icono} ${a.nombre}`, p: a.precio })),
+  ].sort((a, c) => a.p - c.p);
+  const lejos = cosas.find((c) => c.p > j.dinero);
+  const cerca = [...cosas].reverse().find((c) => c.p <= j.dinero);
+  if (lejos) lineas.push(`<li>💰 Te faltan <strong>${dinero(lejos.p - j.dinero)}</strong> para ${esc(lejos.n)}${barra(j.dinero, lejos.p)}</li>`);
+  else if (cerca) lineas.push(`<li>💰 Ya te llega para ${esc(cerca.n)} (${dinero(cerca.p)}).</li>`);
+  if (!sinV11) {
+    const t = j.tareas || {}; const vale = diaTexto(t.dia) === hoyTexto();
+    const m = ciudad.misiones.filter((x) => !(vale && (t.cobradas || []).includes(x.id)))
+      .map((x) => ({ x, llevo: Math.min(x.meta, vale ? (t[x.accion] || 0) : 0) })).sort((a, c) => c.llevo / c.x.meta - a.llevo / a.x.meta)[0];
+    if (m) lineas.push(m.llevo >= m.x.meta ? `<li>🎯 Misión lista para cobrar: <strong>${esc(m.x.nombre)}</strong>.</li>`
+      : `<li>🎯 ${esc(m.x.nombre)}: llevas ${m.llevo}/${m.x.meta}${barra(m.llevo, m.x.meta)}</li>`);
+  }
+  if (!j.oficio && nivel(j) >= 5) lineas.push('<li>🎓 Ya puedes elegir oficio en la pestaña «Carrera».</li>');
+  return lineas.length ? `<section class="tarjeta objetivo"><h3>🧭 Tu siguiente objetivo</h3><ul>${lineas.slice(0, 3).join('')}</ul></section>` : '';
+}
+
+// ---------- Carrera: oficio y propiedades ----------
+const OFICIOS = {
+  comerciante: { icono: '🧳', nombre: 'Comerciante', efecto: 'Vendes la maleta de los viajes un 15 % más cara.' },
+  mecanico: { icono: '🔧', nombre: 'Mecánico', efecto: 'Las mejoras del vehículo te cuestan un 30 % menos y tus trayectos son un 5 % más cortos.' },
+  medico: { icono: '🩺', nombre: 'Médico', efecto: 'Tu alta del hospital es gratis y cobras por dar el alta a otros vecinos.' },
+  policia: { icono: '🚓', nombre: 'Policía', efecto: 'Puedes detener a quien tenga 20 o más de fama criminal y cobrar por ello. No puedes dar golpes.' },
+};
+function rentasPendientes(j) {
+  if (sinV14) return 0;
+  return ciudad.propiedades.filter((p) => p.jugador === j.id).reduce((s, p) => {
+    const i = ciudad.inmuebles.find((x) => x.id === p.inmueble);
+    return s + (i ? i.renta * Math.min(i.tope, Math.floor((Date.now() - new Date(p.recogido).getTime()) / 36e5)) : 0);
+  }, 0);
+}
+function htmlRentasMini(j) {
+  const r = rentasPendientes(j);
+  return r > 0 ? `<section class="tarjeta cofre"><span class="exp-icono">🔑</span><div><h3>Rentas por cobrar</h3><p class="nota">Tus propiedades han acumulado ${dinero(r)}.</p></div>
+    <button data-accion="recogerRentas">Cobrar</button></section>` : '';
+}
+function htmlCarrera(j) {
+  const mias = ciudad.propiedades.filter((p) => p.jugador === j.id);
+  const pend = rentasPendientes(j);
+  const porHora = mias.reduce((s, p) => s + ((ciudad.inmuebles.find((x) => x.id === p.inmueble) || {}).renta || 0), 0);
+  const fuera = minutosCarcel(j) > 0 || minutosHospital(j) > 0 || enViaje(j);
+  const oficios = Object.entries(OFICIOS).map(([id, o]) => {
+    const mio = j.oficio === id;
+    const pide = nivel(j) < 5 ? 'Nivel 5' : id === 'policia' && (j.fama || 0) >= 10 ? 'Fama < 10' : j.oficio && j.dinero < 2000 ? 'Faltan 2000 ¤' : '';
+    return `<li class="${mio ? 'lista' : ''}"><span class="encargo-icono">${o.icono}</span>
+      <span class="encargo-texto"><strong>${o.nombre}</strong><small>${o.efecto}</small></span>
+      ${mio ? '<span class="chip">Tu oficio ✓</span>' : `<button data-accion="elegirOficio" data-id="${id}" class="plano" ${pide ? 'disabled' : ''}>${pide || (j.oficio ? `Cambiar (${dinero(2000)})` : 'Elegir')}</button>`}</li>`; }).join('');
+  let trabajo = '';
+  if (j.oficio === 'medico') {
+    const enfermos = ciudad.jugadores.filter((x) => x.id !== j.id && minutosHospital(x) > 0).slice(0, 12);
+    trabajo = `<h3 class="titulo-seccion">🩺 Pacientes en el hospital</h3>
+      ${enfermos.length ? `<ul class="rivales">${enfermos.map((x) => `<li class="rival"><div class="rival-quien"><strong>${esc(x.nombre)}</strong> <span class="nota">le quedan ${minutosHospital(x)} min</span></div>
+        <div class="rival-botones"><button data-accion="atender" data-nombre="${esc(x.nombre)}" ${fuera || j.energia < 10 ? 'disabled' : ''}>Dar el alta <small>+${dinero(Math.min(150, 20 + 3 * minutosHospital(x)))} · ⚡10</small></button></div></li>`).join('')}</ul>`
+        : '<p class="nota vacio">Ahora mismo no hay nadie ingresado.</p>'}`;
+  } else if (j.oficio === 'policia') {
+    const buscados = ciudad.jugadores.filter((x) => x.id !== j.id && (x.fama || 0) >= 20 && !minutosCarcel(x) && !minutosHospital(x) && !enViaje(x) && !minutosEscudo(x))
+      .sort((a, c) => c.fama - a.fama).slice(0, 12);
+    trabajo = `<h3 class="titulo-seccion">🚓 Órdenes de detención</h3>
+      <p class="nota">Una detención gasta 20 de energía. Si sale bien, el detenido pasa 15 min en la cárcel y cobras 4 ¤ por cada punto de su fama; si se escapa, acabas 5 min en el hospital. Tu velocidad y destreza contra las suyas deciden.</p>
+      ${buscados.length ? `<ul class="rivales">${buscados.map((x) => `<li class="rival"><div class="rival-quien"><strong>${esc(x.nombre)}</strong> <span class="nota">fama ${x.fama} · Nv ${nivel(x)}</span></div>
+        <div class="rival-botones"><button data-accion="detener" data-nombre="${esc(x.nombre)}" ${fuera || j.energia < 20 ? 'disabled' : ''}>Detener <small>+${dinero(4 * x.fama)}</small></button></div></li>`).join('')}</ul>`
+        : '<p class="nota vacio">No hay nadie en busca y captura ahora mismo.</p>'}`;
+  }
+  return `
+    <h3 class="titulo-seccion">🎓 Tu oficio</h3>
+    <p class="nota">A nivel 5 eliges oficio: una ventaja que te acompaña siempre. El primero es gratis; cambiar cuesta ${dinero(2000)}.</p>
+    <ul class="encargos tarjeta">${oficios}</ul>
+    ${trabajo}
+    <h3 class="titulo-seccion">🔑 Propiedades</h3>
+    <section class="tarjeta marcador"><div class="datos-fila">
+      <div><dt>Propiedades</dt><dd>${mias.length}/${ciudad.inmuebles.length}</dd></div><div><dt>Renta</dt><dd>${dinero(porHora)}/h</dd></div><div><dt>Por cobrar</dt><dd>${dinero(pend)}</dd></div></div>
+      <p class="nota">Cada propiedad paga por hora, también cuando no estás, pero solo acumula unas horas: pásate a cobrar.</p>
+      <button data-accion="recogerRentas" ${pend > 0 ? '' : 'disabled'}>${pend > 0 ? `Cobrar ${dinero(pend)}` : 'Nada que cobrar todavía'}</button></section>
+    <ul class="encargos tarjeta">${ciudad.inmuebles.map((i) => {
+      const tengoEsa = mias.some((p) => p.inmueble === i.id);
+      const pide = nivel(j) < i.nivel ? `Nivel ${i.nivel}` : j.dinero < i.precio ? 'Sin dinero' : '';
+      return `<li class="${tengoEsa ? 'lista' : nivel(j) < i.nivel ? 'cerrado' : ''}"><span class="encargo-icono">${i.icono}</span>
+        <span class="encargo-texto"><strong>${esc(i.nombre)}</strong><small>${esc(i.detalle)}</small><small>${dinero(i.renta)} por hora · acumula hasta ${i.tope} h (${dinero(i.renta * i.tope)})</small></span>
+        ${tengoEsa ? '<span class="chip">Tuya ✓</span>' : `<button data-accion="comprarInmueble" data-id="${i.id}" class="plano" ${pide ? 'disabled' : ''}>${pide || dinero(i.precio)}</button>`}</li>`; }).join('')}</ul>`;
+}
+
+// ---------- Temporada y concurso de barrios (página Ranking) ----------
+function htmlTemporada(j) {
+  const t = ciudad.temporadas.find((x) => !x.cerrada);
+  const pasada = ciudad.temporadas.find((x) => x.cerrada);
+  const top = ciudad.jugadores.map((x) => ({ x, p: x.xp - (x.temp_xp0 || 0) })).filter((r) => r.p > 0).sort((a, c) => c.p - a.p);
+  const mio = j ? top.findIndex((r) => r.x.id === j.id) : -1;
+  const barrios = [...ciudad.barrios].sort((a, c) => (c.puntos || 0) - (a.puntos || 0));
+  const ult = ciudad.semanas[0];
+  const medalla = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
+  return `${t ? `<h2 class="titulo-seccion">🏆 Temporada ${t.n} <small>termina en ${quedan(t.fin)}</small></h2>
+    <p class="nota">Gana quien más experiencia consiga durante la temporada: ${dinero(3000)}, ${dinero(1500)} y ${dinero(750)} para el podio, y un trofeo para su vitrina.${mio >= 0 ? ` Vas en el puesto <strong>${mio + 1}</strong>.` : ''}</p>
+    ${top.length ? `<div class="tabla-marco"><table><thead><tr><th></th><th>Vecino</th><th>Barrio</th><th>Puntos</th></tr></thead>
+      <tbody>${top.slice(0, 10).map((r, i) => `<tr class="${j && j.id === r.x.id ? 'mio' : ''}"><td>${medalla(i)}</td>
+        <td><button data-accion="verVecino" data-id="${r.x.id}" class="enlace-nombre">${esc(r.x.nombre)}</button></td><td>${esc((barrioPorId(r.x.barrio) || {}).nombre || '')}</td><td>${r.p}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="nota vacio">Nadie ha puntuado todavía en esta temporada.</p>'}
+    ${pasada && (pasada.podio || []).length ? `<p class="nota">Temporada ${pasada.n}: ${pasada.podio.map((p, i) => `${medalla(i)} ${esc(p.nombre)} (${p.puntos})`).join(' · ')}</p>` : ''}` : ''}
+    <h2 class="titulo-seccion">🏅 Concurso de barrios de la semana</h2>
+    <p class="nota">Cada turno, encargo, expedición, entrenamiento o misión de un vecino suma puntos a su barrio. El lunes, el barrio ganador recibe ${dinero(1000)} para sus arcas y ${dinero(150)} cada vecino.${ult ? ` La semana pasada ganó <strong>${esc((barrioPorId(ult.ganador) || {}).nombre || '—')}</strong> con ${ult.puntos} puntos.` : ''}</p>
+    <div class="tabla-marco"><table><thead><tr><th></th><th>Barrio</th><th>Puntos</th></tr></thead>
+      <tbody>${barrios.slice(0, 12).map((b, i) => `<tr class="${j && j.barrio === b.id ? 'mio' : ''}"><td>${medalla(i)}</td><td>${esc(b.nombre)}</td><td>${b.puntos || 0}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------- La vitrina de un vecino ----------
+function htmlVecino() {
+  const x = ciudad.jugadores.find((y) => y.id === vista.id);
+  if (!x) return '<p class="nota">Ese vecino ya no está en la ciudad.</p><button data-accion="volverDeVecino" class="plano volver">← Volver</button>';
+  const b = barrioPorId(x.barrio) || {};
+  const banda = ciudad.bandas.find((k) => k.id === x.banda);
+  const unicas = ciudad.hallados.filter((h) => h.jugador === x.id).map((h) => ciudad.hallazgos.find((z) => z.id === h.hallazgo)).filter((z) => z && z.rareza === 4);
+  const cols = ciudad.colecciones.filter((c) => (x.completas || []).includes(c.id));
+  const meds = (ciudad.medallas || []).filter((m) => (x.medallas || []).includes(m.id));
+  const props = sinV14 ? [] : ciudad.propiedades.filter((p) => p.jugador === x.id).map((p) => ciudad.inmuebles.find((i) => i.id === p.inmueble)).filter(Boolean);
+  const arma = armaDe(x, 'arma');
+  const pieza = (icono, nombre, detalle, cls = 'r4') => `<li class="pieza ${cls}"><span class="pieza-icono">${icono}</span><span class="pieza-texto"><strong>${esc(nombre)}</strong>${detalle ? `<small>${esc(detalle)}</small>` : ''}</span></li>`;
+  const vitrina = [
+    ...(x.trofeos || []).map((t) => pieza(t.split(' ')[0], t.split(' ').slice(1).join(' '), 'Trofeo de temporada')),
+    ...unicas.map((u) => pieza(u.icono || '💎', u.nombre, 'Pieza única: solo hay una en la ciudad')),
+    ...cols.map((c) => pieza(c.icono || '📚', c.nombre, 'Colección completa', 'r3')),
+    ...meds.map((m) => pieza(m.icono, m.nombre, m.detalle, 'r2')),
+  ];
+  return `<button data-accion="volverDeVecino" class="plano volver">← Volver</button>
+    <section class="ficha"><span class="ficha-avatar">${Pixel.avatar(x.aspecto, x.nombre)}</span>
+      <div><h2>${esc(x.nombre)}</h2>
+        <p>Nivel ${nivel(x)} · vecino de ${esc(b.nombre || '')}${b.alcalde === x.id ? ' · 🏛 alcalde' : ''}</p>
+        <p class="nota">${x.oficio && OFICIOS[x.oficio] ? `${OFICIOS[x.oficio].icono} ${OFICIOS[x.oficio].nombre} · ` : ''}${banda ? `🤝 ${esc(banda.nombre)} · ` : ''}${x.victorias || 0}V/${x.derrotas || 0}D${x.fama > 0 ? ` · 🕶 ${rangoCriminal(x.fama)}` : ''}${arma ? ` · ${arma.icono}` : ''}</p>
+        ${sinV15 ? '' : `<p class="nota">${x.pareja ? `💍 Pareja de ${esc(nombreDe(x.pareja) || '—')}` : ''}${x.pareja && x.socio ? ' · ' : ''}${x.socio ? `🤝 Socio de ${esc(nombreDe(x.socio) || '—')}` : ''}${ciudad.prestamos.some((p) => p.a === x.id && p.estado === 'moroso') ? ' · 📉 moroso' : ''}</p>`}</div></section>
+    <h3 class="titulo-seccion">🏆 Vitrina <small>${vitrina.length}</small></h3>
+    ${vitrina.length ? `<ul class="piezas">${vitrina.join('')}</ul>` : '<p class="nota vacio">Todavía no tiene nada que enseñar.</p>'}
+    ${sinV15 ? '' : htmlTratos(x)}
+    ${props.length ? `<h3 class="titulo-seccion">🔑 Propiedades</h3><p>${props.map((i) => `${i.icono} ${esc(i.nombre)}`).join(' · ')}</p>` : ''}`;
+}
+
+// ---------- Golpe en equipo ----------
+const PAPELES = {
+  conductor: { icono: '🚗', nombre: 'Conductor', ayuda: 'suma si lleva vehículo (más con coche)' },
+  vigilante: { icono: '👀', nombre: 'Vigilante', ayuda: 'suma por su destreza' },
+  cerrajero: { icono: '🔓', nombre: 'Cerrajero', ayuda: 'suma por su velocidad' },
+  musculo: { icono: '💪', nombre: 'Músculo', ayuda: 'suma por su arma' },
+};
+const GOLPES_EQUIPO = {
+  joyeria: { icono: '💎', nombre: 'La joyería', gente: 3, base: 45, botin: '2400–3600', carcel: 30 },
+  furgon: { icono: '🚚', nombre: 'El furgón blindado', gente: 4, base: 35, botin: '5000–8000', carcel: 45 },
+};
+function htmlGolpeEquipo(j, mia, soyJefe) {
+  const plan = ciudad.planes.find((p) => p.banda === mia.id);
+  if (!plan) {
+    const pide = nivel(j) < 4 ? 'Nivel 4' : j.oficio === 'policia' ? 'Eres policía' : '';
+    return `<h3 class="titulo-seccion">💰 Golpe en equipo</h3>
+      <p class="nota">Un golpe grande que solo sale en banda: alguien lo planea, los demás se apuntan con un papel distinto y quien lo planeó da la orden. El botín se reparte a partes iguales; si sale mal, todos a la cárcel. Cada uno gasta 30 de energía.</p>
+      <ul class="encargos tarjeta golpes">${Object.entries(GOLPES_EQUIPO).map(([id, g]) => `<li><span class="encargo-icono">${g.icono}</span>
+        <span class="encargo-texto"><strong>${g.nombre}</strong><small>${g.gente} personas como mínimo · ${g.base} % de base · botín ${g.botin} ¤</small><small>Si os pillan: ${g.carcel} min de cárcel</small></span>
+        <button data-accion="planearGolpe" data-id="${id}" class="plano" ${pide ? 'disabled' : ''}>${pide || 'Planear'}</button></li>`).join('')}</ul>`;
+  }
+  const g = GOLPES_EQUIPO[plan.tipo] || GOLPES_EQUIPO.joyeria;
+  const equipo = Object.entries(plan.equipo || {});
+  const miPapel = (plan.equipo || {})[j.id];
+  const listo = (x) => x && x.banda === mia.id && x.energia >= 30 && !minutosCarcel(x) && !minutosHospital(x) && !enViaje(x);
+  const listos = equipo.filter(([id]) => listo(ciudad.jugadores.find((x) => x.id === id))).length;
+  const mando = plan.jefe === j.id;
+  return `<h3 class="titulo-seccion">💰 Golpe en preparación: ${g.icono} ${g.nombre}</h3>
+    <section class="tarjeta sede">
+      <p class="nota">Lo planea ${esc(nombreDe(plan.jefe) || 'alguien')}. Hacen falta ${g.gente} personas listas (libres y con 30 de energía): ahora hay <strong>${listos}</strong>.</p>
+      <ul class="encargos">${Object.entries(PAPELES).map(([id, p]) => {
+        const quien = equipo.find(([, papel]) => papel === id);
+        const x = quien && ciudad.jugadores.find((y) => y.id === quien[0]);
+        return `<li class="${x ? 'lista' : ''}"><span class="encargo-icono">${p.icono}</span>
+          <span class="encargo-texto"><strong>${p.nombre}</strong><small>${x ? `${esc(x.nombre)}${listo(x) ? '' : ' · no está listo'}` : `Libre · ${p.ayuda}`}</small></span>
+          ${x ? (x.id === j.id ? '<span class="chip">Tú ✓</span>' : '') : `<button data-accion="apuntarseGolpe" data-id="${id}" class="plano" ${nivel(j) < 4 || j.energia < 30 || j.oficio === 'policia' ? 'disabled' : ''}>${miPapel ? 'Cambiarme' : 'Me apunto'}</button>`}</li>`; }).join('')}</ul>
+      <div class="fila">
+        ${mando ? `<button data-accion="ejecutarGolpe" ${listos >= g.gente ? '' : 'disabled'}>${listos >= g.gente ? 'Dar la orden' : `Faltan ${g.gente - listos}`}</button>` : ''}
+        ${mando || soyJefe ? '<button data-accion="cancelarGolpe" class="plano peligro">Cancelar el golpe</button>' : ''}
+      </div>
+    </section>`;
+}
+
+// ---------- Casa de subastas ----------
+function htmlSubastas(j) {
+  const h = (id) => ciudad.hallazgos.find((x) => x.id === id) || { nombre: 'Objeto', icono: '📦', rareza: 1 };
+  const abiertas = ciudad.subastas.filter((s) => !s.cerrada && new Date(s.fin) > new Date()).sort((a, c) => new Date(a.fin) - new Date(c.fin));
+  const mios = ciudad.hallados.filter((x) => x.jugador === j.id).map((x) => ({ ...x, h: h(x.hallazgo) })).sort((a, c) => c.h.rareza - a.h.rareza);
+  const mias = ciudad.subastas.filter((s) => s.vendedor === j.id && !s.cerrada).length;
+  return `<h3 class="titulo-seccion">🔨 Casa de subastas</h3>
+    <p class="nota">Aquí se venden al mejor postor los objetos de colección, también las piezas únicas. Tu puja queda retenida y se te devuelve si alguien la supera. La casa se queda el 5 % de la venta.</p>
+    ${abiertas.length ? `<div class="rejilla">${abiertas.map((s) => { const o = h(s.hallazgo); const min = s.pujador ? s.puja + Math.max(1, Math.floor(s.puja / 20)) : s.salida; const mia = s.vendedor === j.id;
+      return `<article class="tarjeta"><h3>${o.icono || '📦'} ${esc(o.nombre)}</h3>
+        <p class="nota">${o.rareza === 4 ? '<strong>Pieza única</strong> · ' : ''}Vende ${esc(nombreDe(s.vendedor) || '—')} · termina en ${quedan(s.fin)}</p>
+        <p>${s.pujador ? `Puja más alta: <strong>${dinero(s.puja)}</strong> (${s.pujador === j.id ? 'tú' : esc(nombreDe(s.pujador) || '—')})` : `Sale por <strong>${dinero(s.salida)}</strong> · sin pujas`}</p>
+        ${mia ? '<p class="nota">Es tu subasta.</p>' : `<form data-form="pujar" data-clave="${s.id}" class="fila">
+          <label>Tu puja <input name="cantidad" type="number" min="${min}" value="${min}" required></label><button ${j.dinero < min - (s.pujador === j.id ? s.puja : 0) ? 'disabled' : ''}>Pujar</button></form>`}</article>`; }).join('')}</div>`
+      : '<p class="nota vacio">No hay ninguna subasta abierta ahora mismo.</p>'}
+    ${mios.length ? `<form data-form="subastar" class="tarjeta fila">
+      <label>Sacar a subasta <select name="hallazgo">${mios.map((x) => `<option value="${x.hallazgo}">${esc(x.h.nombre)}${x.cantidad > 1 ? ` (×${x.cantidad})` : ''}${x.h.rareza === 4 ? ' · única' : ''}</option>`).join('')}</select></label>
+      <label>Precio de salida <input name="salida" type="number" min="10" max="100000" value="50" required></label>
+      <button ${mias >= 3 ? 'disabled' : ''}>${mias >= 3 ? 'Máximo 3 a la vez' : 'Subastar'}</button></form>` : ''}`;
+}
+
+// ---------- Préstamos y regalos ----------
+function htmlPrestamos(j) {
+  const P = ciudad.prestamos;
+  const recibidas = P.filter((p) => p.a === j.id && p.estado === 'ofrecido');
+  const debo = P.filter((p) => p.a === j.id && (p.estado === 'activo' || p.estado === 'moroso'));
+  const medeben = P.filter((p) => p.de === j.id && p.estado !== 'pagado');
+  const li = (txt, botones) => `<li class="rival"><div class="rival-quien">${txt}</div><div class="rival-botones">${botones}</div></li>`;
+  return `<h3 class="titulo-seccion">🤝 Préstamos entre vecinos</h3>
+    <p class="nota">Presta dinero a otro vecino con el interés y el plazo que pactéis. Si no devuelve a tiempo, se le cobra lo que tenga (también del banco) y queda marcado como moroso hasta saldar la deuda.</p>
+    ${recibidas.length ? `<ul class="rivales">${recibidas.map((p) => li(`<strong>${esc(nombreDe(p.de) || '—')}</strong> te ofrece ${dinero(p.cantidad)} <small>devuelves ${dinero(p.devolver)} en ${p.dias} ${p.dias === 1 ? 'día' : 'días'}</small>`,
+      `<button data-accion="responderPrestamo" data-id="${p.id}" data-si="1">Aceptar</button><button data-accion="responderPrestamo" data-id="${p.id}" data-si="0" class="plano">Rechazar</button>`)).join('')}</ul>` : ''}
+    ${debo.length ? `<ul class="rivales">${debo.map((p) => li(`Debes <strong>${dinero(p.devolver)}</strong> a ${esc(nombreDe(p.de) || '—')} <small>${p.estado === 'moroso' ? '📉 vencido: estás como moroso' : `vence en ${quedan(p.vence)}`}</small>`,
+      `<button data-accion="devolverPrestamo" data-id="${p.id}" ${j.dinero < 1 ? 'disabled' : ''}>Devolver${j.dinero < p.devolver ? ' lo que llevo' : ''}</button>`)).join('')}</ul>` : ''}
+    ${medeben.length ? `<ul class="rivales">${medeben.map((p) => li(`${esc(nombreDe(p.a) || '—')} ${p.estado === 'ofrecido' ? `aún no ha respondido a tu oferta de ${dinero(p.cantidad)}` : `te debe <strong>${dinero(p.devolver)}</strong>`} <small>${p.estado === 'moroso' ? '📉 moroso' : p.estado === 'activo' ? `vence en ${quedan(p.vence)}` : 'oferta pendiente'}</small>`,
+      p.estado === 'ofrecido' ? `<button data-accion="responderPrestamo" data-id="${p.id}" data-si="0" class="plano">Retirar</button>` : '')).join('')}</ul>` : ''}
+    <form data-form="ofrecerPrestamo" class="tarjeta fila">
+      <label>Vecino <input name="nombre" required maxlength="24" placeholder="Nombre exacto"></label>
+      <label>Cantidad <input name="cantidad" type="number" min="50" max="20000" value="200" required></label>
+      <label>Interés % <input name="interes" type="number" min="0" max="50" value="10" required></label>
+      <label>Días <input name="dias" type="number" min="1" max="14" value="3" required></label>
+      <button class="plano">Ofrecer préstamo</button></form>
+    <h3 class="titulo-seccion">🎁 Regalar dinero</h3>
+    <form data-form="regalar" class="tarjeta fila">
+      <label>Vecino <input name="nombre" required maxlength="24" placeholder="Nombre exacto"></label>
+      <label>Cantidad <input name="cantidad" type="number" min="1" required></label><button class="plano">Enviar</button></form>`;
+}
+
+// ---------- Pareja y socio ----------
+function htmlVinculos(j) {
+  const recibidas = ciudad.propuestas.filter((p) => p.a === j.id);
+  const enviadas = ciudad.propuestas.filter((p) => p.de === j.id);
+  const T = { pareja: { icono: '💍', verbo: 'te pide matrimonio', mio: 'Pareja', efecto: '+5 de energía máxima para los dos' }, socio: { icono: '🤝', verbo: 'te propone ser socios', mio: 'Socio', efecto: '+5 % de sueldo para los dos' } };
+  const linea = (tipo, id) => `<li class="rival"><div class="rival-quien">${T[tipo].icono} <strong>${T[tipo].mio}:</strong> ${id ? `<button data-accion="verVecino" data-id="${id}" class="enlace-nombre">${esc(nombreDe(id) || '—')}</button>` : 'nadie todavía'} <small>${T[tipo].efecto}</small></div>
+    ${id ? `<div class="rival-botones"><button data-accion="romper" data-tipo="${tipo}" class="plano peligro">${tipo === 'pareja' ? 'Separarse' : 'Disolver'}</button></div>` : ''}</li>`;
+  return `<h3 class="titulo-seccion">💍 Pareja y socio</h3>
+    <ul class="rivales">${linea('pareja', j.pareja)}${linea('socio', j.socio)}
+      ${recibidas.map((p) => `<li class="rival"><div class="rival-quien">${T[p.tipo].icono} <strong>${esc(nombreDe(p.de) || '—')}</strong> ${T[p.tipo].verbo}</div>
+        <div class="rival-botones"><button data-accion="responderPropuesta" data-nombre="${esc(nombreDe(p.de) || '')}" data-tipo="${p.tipo}" data-si="1">Aceptar</button>
+          <button data-accion="responderPropuesta" data-nombre="${esc(nombreDe(p.de) || '')}" data-tipo="${p.tipo}" data-si="0" class="plano">No</button></div></li>`).join('')}
+      ${enviadas.map((p) => `<li class="rival"><div class="rival-quien">${T[p.tipo].icono} Esperando la respuesta de <strong>${esc(nombreDe(p.a) || '—')}</strong></div>
+        <div class="rival-botones"><button data-accion="responderPropuesta" data-nombre="${esc(nombreDe(p.a) || '')}" data-tipo="${p.tipo}" data-si="0" class="plano">Retirar</button></div></li>`).join('')}</ul>
+    <p class="nota">Para proponérselo a alguien, abre su ficha tocando su nombre en el barrio o en el ranking.</p>`;
+}
+// Lo que puedes hacer con otro vecino desde su ficha
+function htmlTratos(x) {
+  const j = yo();
+  if (!j || j.id === x.id) return '';
+  const n = esc(x.nombre);
+  return `<h3 class="titulo-seccion">🤝 Tratos con ${n}</h3>
+    <div class="fila">
+      <button data-accion="proponer" data-nombre="${n}" data-tipo="pareja" class="plano" ${j.pareja || x.pareja || j.dinero < 500 ? 'disabled' : ''}>💍 Pedir matrimonio <small>${dinero(500)}</small></button>
+      <button data-accion="proponer" data-nombre="${n}" data-tipo="socio" class="plano" ${j.socio || x.socio || j.dinero < 300 ? 'disabled' : ''}>🤝 Proponer sociedad <small>${dinero(300)}</small></button>
+    </div>
+    <form data-form="regalar" class="fila"><input type="hidden" name="nombre" value="${n}">
+      <label>Regalarle dinero <input name="cantidad" type="number" min="1" required></label><button class="plano">Enviar</button></form>
+    <form data-form="ofrecerPrestamo" class="fila"><input type="hidden" name="nombre" value="${n}">
+      <label>Prestarle <input name="cantidad" type="number" min="50" max="20000" value="200" required></label>
+      <label>Interés % <input name="interes" type="number" min="0" max="50" value="10" required></label>
+      <label>Días <input name="dias" type="number" min="1" max="14" value="3" required></label><button class="plano">Ofrecer</button></form>`;
 }
 
 // ---------- La sede de la banda y su sala de reuniones ----------
@@ -349,7 +720,12 @@ function htmlHoy(j) {
       <button data-accion="premioDiario" ${recogido ? 'disabled' : ''}>${recogido ? 'Recogido: vuelve mañana' : `Recoger el premio de hoy (día ${sigue})`}</button>
     </section>
     <h3 class="titulo-seccion">🎯 Misiones de hoy <small>${hechas}/${ciudad.misiones.length}</small></h3>
-    <ul class="encargos tarjeta misiones">${misiones}</ul>`;
+    <ul class="encargos tarjeta misiones">${misiones}</ul>
+    ${sinV14 ? '' : (() => { const s = j.semana || {}; const n = s.sem ? (s.n || 0) : 0; const ab = !!s.abierto;
+      return `<section class="tarjeta cofre"><span class="exp-icono">🧰</span>
+        <div><h3>Cofre semanal</h3><p class="nota">Cobra 15 misiones en la semana y ábrelo: de ${dinero(300)} a ${dinero(700)}.</p>
+          <span class="progreso" role="img" aria-label="${Math.min(15, n)} de 15"><i style="width:${Math.min(100, Math.round(n * 100 / 15))}%"></i></span></div>
+        <button data-accion="abrirCofre" ${n >= 15 && !ab ? '' : 'disabled class="plano"'}>${ab ? 'Abierto ✓' : `${Math.min(15, n)}/15`}</button></section>`; })()}`;
 }
 
 // ---------- Vehículo: rapidez y taller ----------
@@ -783,6 +1159,7 @@ function htmlBanda(j) {
         <div><dt>Miembros</dt><dd>${miembrosDe(mia.id).length}/${sedeDe(mia).plazas}</dd></div></div>
     </section>
     ${sinV13 ? '' : htmlSede(j, mia, sedeDe(mia), soyJefe, datosSede, miembrosDe(mia.id).length)}
+    ${sinV15 ? '' : htmlGolpeEquipo(j, mia, soyJefe)}
     ${g ? `<section class="tarjeta expedicion lista"><span class="exp-icono">⚔</span>
       <div><h3>En guerra con ${esc(nombreB(rival))}: ${mios} – ${suyos}</h3>
         <p class="nota">Termina en ${quedan(g.fin)}. Cada pelea ganada a uno de los suyos es un punto. Quien gane se lleva el 20 % de los fondos de la otra y 10 de respeto.</p></div></section>` : ''}
@@ -1050,7 +1427,7 @@ function htmlVida() {
   const secciones = sinV4
     ? [['resumen', 'Resumen'], ['banco', 'Banco']]
     : [['resumen', 'Resumen'], ...(sinV8 ? [] : [['explorar', 'Explorar']]), ...(sinV9 ? [] : [['combate', 'Combate']]),
-      ...(sinV10 ? [] : [['viajar', 'Viajar'], ['banda', 'Banda'], ['estudios', 'Estudios']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
+      ...(sinV10 ? [] : [['viajar', 'Viajar'], ['banda', 'Banda'], ['estudios', 'Estudios']]), ...(sinV14 ? [] : [['carrera', 'Carrera']]), ['avatar', 'Avatar y casa'], ['industria', 'Industria'], ['crimen', 'Bajos fondos'], ['banco', 'Banco']];
   const seccion = secciones.some(([c]) => c === vista.seccion) ? vista.seccion : 'resumen';
   return `
     <section class="ficha">
@@ -1064,15 +1441,16 @@ function htmlVida() {
     <div class="segmentos" role="tablist">
       ${secciones.map(([clave, texto]) => `<button data-accion="seccion" data-seccion="${clave}" class="${seccion === clave ? 'activa' : ''}" role="tab" aria-selected="${seccion === clave}">${texto}</button>`).join('')}
     </div>
-    ${seccion === 'explorar' ? htmlExplorar(j)
+    ${seccion === 'explorar' ? htmlExplorar(j) + (sinV15 ? '' : htmlSubastas(j))
       : seccion === 'combate' ? htmlCombate(j, b)
       : seccion === 'viajar' ? htmlViajar(j)
       : seccion === 'banda' ? htmlBanda(j)
+      : seccion === 'carrera' ? htmlCarrera(j)
       : seccion === 'estudios' ? htmlEstudios(j)
       : seccion === 'avatar' ? htmlAvatar(j)
       : seccion === 'industria' ? htmlIndustria(j, b)
       : seccion === 'crimen' ? htmlCrimen(j, b)
-      : seccion === 'banco' ? htmlBanco(j)
+      : seccion === 'banco' ? htmlBanco(j) + (sinV15 ? '' : htmlPrestamos(j))
       : htmlResumen(j, b)}
     <p class="pie-sesion">${SOLO
       ? `<button data-accion="salir" class="plano">Salir al modo en línea</button>
@@ -1100,7 +1478,7 @@ function htmlCalle(gente, b) {
   if (j && gente.some((x) => x.id === j.id) && !visibles.some((x) => x.id === j.id)) visibles.push(j);
   return `<ul class="calle">${visibles.map((x) => `<li>
     ${Pixel.escena(x)}
-    <span><strong>${b.alcalde === x.id ? '🏛 ' : ''}${esc(x.nombre)}</strong> · Nv ${nivel(x)}${x.fama >= 30 ? ' · 🕶' : ''}</span>
+    <span><button data-accion="verVecino" data-id="${x.id}" class="enlace-nombre">${b.alcalde === x.id ? '🏛 ' : ''}${esc(x.nombre)}</button> · Nv ${nivel(x)}${x.fama >= 30 ? ' · 🕶' : ''}</span>
   </li>`).join('')}</ul>
   ${gente.length > visibles.length ? `<p class="nota">…y ${gente.length - visibles.length} vecinos más.</p>` : ''}`;
 }

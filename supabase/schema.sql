@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 13: sedes de las bandas y sala de reuniones).
+-- Ciudad de Barrios: base de datos completa (versión 15: golpes en equipo, subastas, préstamos, parejas y socios).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -397,6 +397,82 @@ alter table public.jugadores add column if not exists racha     int not null def
 alter table public.jugadores add column if not exists racha_dia date;
 alter table public.jugadores add column if not exists tareas    jsonb not null default '{}'::jsonb;
 
+-- Versión 15: golpes en equipo, subastas, préstamos, parejas y socios
+create table if not exists public.planes (
+  banda  uuid primary key references public.bandas (id) on delete cascade,
+  tipo   text not null,
+  jefe   uuid not null references public.jugadores (id) on delete cascade,
+  equipo jsonb not null default '{}'::jsonb,       -- { id del jugador: papel }
+  creado timestamptz not null default now()
+);
+create table if not exists public.subastas (
+  id       bigint generated always as identity primary key,
+  vendedor uuid not null references public.jugadores (id) on delete cascade,
+  hallazgo text not null references public.hallazgos (id),
+  salida   int  not null,
+  puja     int  not null default 0,
+  pujador  uuid references public.jugadores (id) on delete set null,
+  fin      timestamptz not null,
+  cerrada  boolean not null default false
+);
+create table if not exists public.prestamos (
+  id       bigint generated always as identity primary key,
+  de       uuid not null references public.jugadores (id) on delete cascade,
+  a        uuid not null references public.jugadores (id) on delete cascade,
+  cantidad int  not null,
+  devolver int  not null,
+  dias     int  not null,
+  vence    timestamptz,
+  estado   text not null default 'ofrecido' check (estado in ('ofrecido', 'activo', 'moroso', 'pagado'))
+);
+create table if not exists public.propuestas (
+  de     uuid not null references public.jugadores (id) on delete cascade,
+  a      uuid not null references public.jugadores (id) on delete cascade,
+  tipo   text not null check (tipo in ('pareja', 'socio')),
+  creado timestamptz not null default now(),
+  primary key (de, tipo)
+);
+alter table public.jugadores add column if not exists pareja uuid references public.jugadores (id) on delete set null;
+alter table public.jugadores add column if not exists socio  uuid references public.jugadores (id) on delete set null;
+
+-- Versión 14: propiedades, temporadas, oficios, concurso de barrios y cofre semanal
+create table if not exists public.inmuebles (
+  id      text primary key,
+  nombre  text not null,
+  icono   text not null,
+  detalle text not null,
+  precio  int  not null,
+  renta   int  not null,      -- ¤ por hora
+  tope    int  not null,      -- horas que acumula sin recoger
+  nivel   int  not null,
+  orden   int  not null default 0
+);
+create table if not exists public.propiedades (
+  jugador  uuid not null references public.jugadores (id) on delete cascade,
+  inmueble text not null references public.inmuebles (id) on delete cascade,
+  recogido timestamptz not null default now(),
+  primary key (jugador, inmueble)
+);
+create table if not exists public.temporadas (
+  n       int primary key,
+  inicio  timestamptz not null default now(),
+  fin     timestamptz not null,
+  cerrada boolean not null default false,
+  podio   jsonb not null default '[]'::jsonb
+);
+create table if not exists public.semanas (
+  semana  text primary key,
+  ganador int references public.barrios (id),
+  puntos  int not null default 0
+);
+alter table public.jugadores add column if not exists temp_xp0  int not null default 0;
+alter table public.jugadores add column if not exists trofeos   text[] not null default '{}';
+alter table public.jugadores add column if not exists oficio    text;
+alter table public.jugadores add column if not exists oficio_cambios int not null default 0;
+alter table public.jugadores add column if not exists semana    jsonb not null default '{}'::jsonb;
+alter table public.barrios   add column if not exists puntos     int not null default 0;
+alter table public.barrios   add column if not exists puntos_sem text;
+
 -- Versión 13: la sede de cada banda y su sala de reuniones
 create table if not exists public.sedes (
   id       text primary key,
@@ -456,7 +532,9 @@ begin
                                 'articulos', 'inventario', 'anuncios', 'prendas', 'candidatos', 'votos',
                                 'lugares', 'colecciones', 'hallazgos', 'hallados', 'combates', 'recompensas',
                                 'bandas', 'guerras', 'destinos', 'mercancias', 'maleta', 'cursos', 'valores', 'cartera', 'medallas',
-                                'mejoras', 'armas', 'arsenal', 'misiones', 'sedes'] loop
+                                'mejoras', 'armas', 'arsenal', 'misiones', 'sedes',
+                                'inmuebles', 'propiedades', 'temporadas', 'semanas',
+                                'planes', 'subastas', 'prestamos', 'propuestas'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -517,6 +595,16 @@ insert into public.articulos (id, nombre, tipo, edificio, energia, receta, preci
 on conflict (id) do update set
   nombre = excluded.nombre, tipo = excluded.tipo, edificio = excluded.edificio,
   energia = excluded.energia, receta = excluded.receta, precio = excluded.precio, orden = excluded.orden;
+
+insert into public.inmuebles (id, nombre, icono, detalle, precio, renta, tope, nivel, orden) values
+  ('garaje',   'Plaza de garaje',  '🅿', 'Se la alquilas a un vecino con coche.',                 600,   4,   12, 2, 1),
+  ('trastero', 'Trastero',         '📦', 'Siempre hay alguien a quien le sobran cajas.',          1500,  9,   12, 3, 2),
+  ('piso',     'Piso de alquiler', '🏢', 'Un inquilino formal que paga cada hora.',               5000,  28,  12, 5, 3),
+  ('local',    'Local comercial',  '🏬', 'A pie de calle, en la zona buena.',                     12000, 62,  10, 7, 4),
+  ('nave',     'Nave industrial',  '🏭', 'Renta alta, pero hay que pasar a cobrar más a menudo.', 30000, 150, 8,  9, 5)
+on conflict (id) do update set
+  nombre = excluded.nombre, icono = excluded.icono, detalle = excluded.detalle, precio = excluded.precio,
+  renta = excluded.renta, tope = excluded.tope, nivel = excluded.nivel, orden = excluded.orden;
 
 insert into public.sedes (id, nombre, icono, detalle, precio, plazas, animo, descanso, botin, orden) values
   ('garaje',  'Garaje',           '🚪', 'Un local prestado para empezar. Caben pocos, pero es gratis.',                 0,     6,  5,  0,  20, 1),
@@ -825,7 +913,8 @@ as $$ select case when p_con_casa then 100 else 60 end + coalesce(p_forma, 0) $$
 create or replace function privado.emax(j public.jugadores)
 returns int language sql immutable set search_path = ''
 as $$ select privado.energia_max(j.casa is not null, j.forma)
-           + case when j.casa is not null then 5 * coalesce(j.casa_nivel, 0) else 0 end $$;
+           + case when j.casa is not null then 5 * coalesce(j.casa_nivel, 0) else 0 end
+           + case when j.pareja is not null then 5 else 0 end $$;
 
 -- Yacimiento de cada barrio: su mina saca el doble de ese mineral
 create or replace function privado.yacimiento(p_barrio int)
@@ -871,7 +960,8 @@ as $$
   select case when coalesce(j.aspecto ->> 'vehiculo', '') = '' then 1
     else greatest(0.4,
       case j.aspecto ->> 'vehiculo' when 'coche' then 0.7 when 'patinete' then 0.85 else 0.9 end
-      - coalesce((select sum(m.rapidez) from public.mejoras m where m.id = any (j.tuning)), 0)) end
+      - coalesce((select sum(m.rapidez) from public.mejoras m where m.id = any (j.tuning)), 0)
+      - case when j.oficio = 'mecanico' then 0.05 else 0 end) end
 $$;
 
 -- Huecos de la maleta: 6, más 3 con el título de idiomas, más el portaequipajes
@@ -898,6 +988,23 @@ as $$
         else coalesce((select sum(m.defensa) from public.mejoras m where m.id = any (j.tuning)), 0) end) / 100.0
 $$;
 
+-- Evento de ciudad: tres veces al día (12, 18 y 21 h en hora universal) hay dos horas de ventaja para todos.
+--   furgon: los golpes dan un 50 % más      feria: los sueldos suben un 30 %
+--   rebajas: armas y mejoras un 20 % más baratas      entrenador: cada sesión de gimnasio da un punto más
+create or replace function privado.evento_ciudad()
+returns text language sql stable set search_path = ''
+as $$
+  select case when s.slot is null then null
+    else (array['furgon', 'feria', 'rebajas', 'entrenador'])[1 + ((extract(doy from s.t)::int * 3 + s.slot) % 4)] end
+  from (select x.t, case when extract(hour from x.t)::int in (12, 13) then 0 when extract(hour from x.t)::int in (18, 19) then 1
+                         when extract(hour from x.t)::int in (21, 22) then 2 end as slot
+          from (select now() at time zone 'utc' as t) x) s
+$$;
+
+create or replace function privado.semana()
+returns text language sql stable set search_path = ''
+as $$ select to_char((now() at time zone 'utc')::date, 'IYYY-"S"IW') $$;
+
 -- Apuntar un avance en las misiones de hoy (el contador se pone a cero cada día)
 create or replace function privado.avanza(p_jugador uuid, p_accion text, p_n int default 1)
 returns void
@@ -912,6 +1019,87 @@ begin
   end if;
   t := jsonb_set(t, array[p_accion], to_jsonb(coalesce((t ->> p_accion)::int, 0) + p_n));
   update public.jugadores set tareas = t where id = p_jugador;
+  -- Cada cosa que haces suma un punto a tu barrio en el concurso de la semana
+  update public.barrios b set puntos = b.puntos + p_n from public.jugadores x where x.id = p_jugador and b.id = x.barrio;
+end $$;
+
+-- Temporadas: cada tres semanas (tres días en un jugador) se premia a quien más experiencia ha ganado
+create or replace function privado.temporadas()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  t       public.temporadas;
+  r       record;
+  i       int := 0;
+  v_podio jsonb := '[]'::jsonb;
+  v_plazo interval := case when to_regnamespace('solo') is null then interval '21 days' else interval '3 days' end;
+begin
+  if exists (select 1 from public.temporadas where not cerrada and fin > now()) then return; end if;
+  select * into t from public.temporadas where not cerrada order by n desc limit 1 for update;
+  if not found then
+    if exists (select 1 from public.temporadas) then return; end if;
+    insert into public.temporadas (n, fin) values (1, now() + v_plazo) on conflict do nothing;
+    update public.jugadores set temp_xp0 = xp where temp_xp0 <> xp;
+    return;
+  end if;
+  for r in select x.id, x.nombre, x.barrio, x.xp - x.temp_xp0 as p from public.jugadores x
+            where x.xp - x.temp_xp0 > 0 order by p desc, x.id limit 3 loop
+    i := i + 1;
+    update public.jugadores
+       set dinero = dinero + (array[3000, 1500, 750])[i],
+           trofeos = trofeos || ((array['🥇 Campeón', '🥈 Subcampeón', '🥉 Tercer puesto'])[i] || ' de la temporada ' || t.n)
+     where id = r.id;
+    v_podio := v_podio || jsonb_build_object('nombre', r.nombre, 'puntos', r.p);
+    insert into public.registro (barrio, texto) values (r.barrio,
+      '🏆 Temporada ' || t.n || ': ' || r.nombre || ' queda ' || (array['primero', 'segundo', 'tercero'])[i] || ' y gana ' || (array[3000, 1500, 750])[i] || ' ¤.');
+  end loop;
+  update public.temporadas set cerrada = true, podio = v_podio where n = t.n;
+  insert into public.temporadas (n, fin) values (t.n + 1, now() + v_plazo);
+  update public.jugadores set temp_xp0 = xp where temp_xp0 <> xp;
+end $$;
+
+-- Subastas que han terminado: la pieza va al mejor postor y el vendedor cobra (menos un 5 % de comisión)
+create or replace function privado.cerrar_subastas()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare s public.subastas;
+begin
+  if not exists (select 1 from public.subastas where not cerrada and fin <= now()) then return; end if;
+  for s in select * from public.subastas where not cerrada and fin <= now() for update loop
+    insert into public.hallados (jugador, hallazgo) values (coalesce(s.pujador, s.vendedor), s.hallazgo)
+      on conflict (jugador, hallazgo) do update set cantidad = public.hallados.cantidad + 1;
+    if s.pujador is not null then
+      update public.jugadores set dinero = dinero + s.puja - s.puja / 20 where id = s.vendedor;
+      insert into public.registro (barrio, texto)
+        select x.barrio, '🔨 ' || x.nombre || ' se lleva en subasta «' || h.nombre || '» por ' || s.puja || ' ¤.'
+          from public.jugadores x, public.hallazgos h where x.id = s.pujador and h.id = s.hallazgo;
+    end if;
+    update public.subastas set cerrada = true where id = s.id;
+  end loop;
+end $$;
+
+-- Concurso de barrios: al cambiar la semana gana el barrio con más puntos
+create or replace function privado.cerrar_semana()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  g record;
+  v_sem text := privado.semana();
+begin
+  if not exists (select 1 from public.barrios where puntos_sem is distinct from v_sem) then return; end if;
+  select b.id, b.nombre, b.puntos, b.puntos_sem into g from public.barrios b
+   where b.puntos_sem is not null and b.puntos > 0 order by b.puntos desc, b.id limit 1;
+  if found then
+    update public.jugadores set dinero = dinero + 150 where barrio = g.id;
+    update public.barrios set fondos = fondos + 1000 where id = g.id;
+    insert into public.semanas (semana, ganador, puntos) values (g.puntos_sem, g.id, g.puntos) on conflict do nothing;
+    insert into public.registro (barrio, texto)
+      select b.id, '🏅 ' || g.nombre || ' gana el concurso de barrios de la semana con ' || g.puntos || ' puntos: 150 ¤ para cada vecino.' from public.barrios b;
+  end if;
+  update public.barrios set puntos = 0, puntos_sem = v_sem where puntos_sem is distinct from v_sem;
 end $$;
 
 -- En la cárcel no se puede trabajar, hacer encargos ni dar golpes
@@ -1162,6 +1350,9 @@ declare
   v_nom text;
   v_max int;
   v_pts int;
+  r_p   record;
+  v_c   int;
+  v_c2  int;
 begin
   if auth.uid() is null then
     raise exception 'Debes iniciar sesión.';
@@ -1234,6 +1425,19 @@ begin
     j.curso := null; j.curso_fin := null;
   end if;
 
+  -- Préstamos vencidos: se cobra lo que haya (en mano y en el banco); si no llega, queda como moroso
+  for r_p in select * from public.prestamos p where p.a = j.id and p.estado in ('activo', 'moroso') and p.vence <= now() for update loop
+    v_c := least(r_p.devolver, j.dinero); j.dinero := j.dinero - v_c;
+    v_c2 := least(r_p.devolver - v_c, j.banco); j.banco := j.banco - v_c2;
+    if v_c + v_c2 > 0 then update public.jugadores set dinero = dinero + v_c + v_c2 where id = r_p.de; end if;
+    update public.prestamos set devolver = devolver - v_c - v_c2,
+           estado = case when devolver - v_c - v_c2 <= 0 then 'pagado' else 'moroso' end where id = r_p.id;
+    if r_p.estado = 'activo' and r_p.devolver - v_c - v_c2 > 0 then
+      insert into public.registro (barrio, texto)
+        select j.barrio, '📉 ' || j.nombre || ' no ha devuelto a tiempo un préstamo de ' || x.nombre || ': queda como moroso.' from public.jugadores x where x.id = r_p.de;
+    end if;
+  end loop;
+
   -- Invitaciones: cuando el invitado llega a nivel 3, quien le invitó cobra 200 ¤
   if j.invitado_por is not null and not j.invita_pagado and privado.nivel(j.xp) >= 3 then
     update public.jugadores set dinero = dinero + 200, invitados = invitados + 1 where id = j.invitado_por;
@@ -1255,6 +1459,9 @@ begin
    where id = j.id;
   perform privado.mover_bolsa();
   perform privado.cerrar_guerras();
+  perform privado.temporadas();
+  perform privado.cerrar_subastas();
+  perform privado.cerrar_semana();
   perform privado.escrutinio(j.barrio);
   return j;
 end $$;
@@ -1447,6 +1654,8 @@ begin
   if j.felicidad >= 70 then v_mult := v_mult * 1.2;
   elsif j.felicidad < 30 then v_mult := v_mult * 0.8; end if;
   if ev.barrio = b.id and ev.tipo = 'fiesta' then v_mult := v_mult * 1.5; end if;
+  if privado.evento_ciudad() = 'feria' then v_mult := v_mult * 1.3; end if;
+  if j.socio is not null then v_mult := v_mult * 1.05; end if;
   v_bruto := round(e.salario * v_mult);
   v_impuesto := round(v_bruto * b.impuesto / 100.0);
 
@@ -1887,6 +2096,7 @@ begin
   if privado.nivel(j.xp) < 4 then
     raise exception 'Los bajos fondos no se fían de los recién llegados: vuelve con nivel 4.';
   end if;
+  if j.oficio = 'policia' then raise exception 'Eres policía: si quieres dar golpes, cambia antes de oficio.'; end if;
   select * into c from (values
     ('carterista', 4, 0,  15, 0.75, 20,  45,  3,  5,  30,  'robar carteras'),
     ('trapicheo',  4, 5,  20, 0.70, 50,  90,  5,  10, 60,  'vender mercancía de contrabando'),
@@ -1909,6 +2119,7 @@ begin
 
   if random() < v_exito then
     v_botin := c.minimo + floor(random() * (c.maximo - c.minimo + 1))::int;
+    if privado.evento_ciudad() = 'furgon' then v_botin := round(v_botin * 1.5); end if;
     -- Robar en un comercio sale de los fondos del barrio
     if p_tipo = 'robo' then
       v_botin := least(v_botin, b.fondos);
@@ -2627,6 +2838,7 @@ begin
     select * into h from public.hallazgos x
      where x.lugar = l.id and x.rareza = 4
        and not exists (select 1 from public.hallados y where y.hallazgo = x.id)
+       and not exists (select 1 from public.subastas s where s.hallazgo = x.id and not s.cerrada)
      limit 1 for update;
     if found then
       insert into public.hallados (jugador, hallazgo) values (j.id, h.id);
@@ -2697,7 +2909,7 @@ begin
     raise exception 'Tu barrio no tiene gimnasio: el alcalde puede construir uno.';
   end if;
   if j.energia < 10 then raise exception 'Estás sin fuerzas: entrenar pide 10 de energía.'; end if;
-  v_sube := 1 + floor(random() * 2)::int + j.felicidad / 34;
+  v_sube := 1 + floor(random() * 2)::int + j.felicidad / 34 + case when privado.evento_ciudad() = 'entrenador' then 1 else 0 end;
   update public.jugadores
      set energia = energia - 10, xp = xp + 2,
          fuerza    = fuerza    + case when p_atributo = 'fuerza'    then v_sube else 0 end,
@@ -2830,6 +3042,7 @@ declare
 begin
   if j.hospital_hasta is null or j.hospital_hasta <= now() then raise exception 'No estás en el hospital.'; end if;
   v_coste := 10 + 5 * ceil(extract(epoch from (j.hospital_hasta - now())) / 60)::int;
+  if j.oficio = 'medico' then v_coste := 0; end if;
   if j.dinero < v_coste then raise exception 'El alta cuesta % ¤ y no te llega.', v_coste; end if;
   update public.jugadores set dinero = dinero - v_coste, hospital_hasta = null where id = j.id;
   update public.barrios set fondos = fondos + v_coste / 2 where id = j.barrio;
@@ -2929,6 +3142,7 @@ begin
   select coalesce(sum(x.cantidad * m.venta), 0)::int into v_total
     from public.maleta x join public.mercancias m on m.id = x.mercancia where x.jugador = j.id;
   if v_total <= 0 then raise exception 'Tu maleta está vacía.'; end if;
+  if j.oficio = 'comerciante' then v_total := round(v_total * 1.15); end if;
   delete from public.maleta where jugador = j.id;
   update public.jugadores set dinero = dinero + v_total, xp = xp + 10 where id = j.id;
   perform privado.avanza(j.id, 'viaje');
@@ -2947,6 +3161,7 @@ declare
 begin
   select * into m from public.mejoras where id = p_mejora;
   if not found then raise exception 'Esa mejora no existe.'; end if;
+  m.precio := round(m.precio * case when j.oficio = 'mecanico' then 0.7 else 1 end * case when privado.evento_ciudad() = 'rebajas' then 0.8 else 1 end);
   if m.id = any (j.tuning) then raise exception 'Ya tienes montado: %.', m.nombre; end if;
   if privado.tiene(j.id, 'bici') + privado.tiene(j.id, 'patinete') + privado.tiene(j.id, 'coche') < 1 then
     raise exception 'Primero necesitas un vehículo: fabrícalo o cómpralo en una tienda de vehículos.';
@@ -2968,6 +3183,7 @@ declare
 begin
   select * into a from public.armas where id = p_arma;
   if not found then raise exception 'Eso no se vende aquí.'; end if;
+  if privado.evento_ciudad() = 'rebajas' then a.precio := round(a.precio * 0.8); end if;
   if exists (select 1 from public.arsenal where jugador = j.id and arma = a.id) then raise exception 'Ya tienes: %.', a.nombre; end if;
   if privado.nivel(j.xp) < a.nivel then raise exception '% pide nivel %.', a.nombre, a.nivel; end if;
   if j.fama < a.fama then raise exception 'A ti no te venden eso todavía: necesitas % de fama criminal.', a.fama; end if;
@@ -2997,6 +3213,450 @@ begin
   else
     update public.jugadores set armadura = case when armadura = a.id then null else a.id end where id = j.id;
   end if;
+end $$;
+
+-- ---------- Golpes en equipo ----------
+-- La banda prepara un golpe grande: cada miembro se apunta con un papel y el que lo planeó da la orden.
+--   joyeria: 3 personas, 45 % de base, 2400–3600 ¤      furgon: 4 personas, 35 % de base, 5000–8000 ¤
+-- Suman: el conductor con vehículo (+6, o +12 con coche), el vigilante por destreza y el cerrajero por
+-- velocidad (hasta +10 cada uno), el músculo por su arma (hasta +12) y cada persona de más (+3).
+create or replace function public.planear_golpe(p_tipo text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare j public.jugadores := privado.jugador_actual();
+begin
+  if j.banda is null then raise exception 'Los golpes grandes se dan en banda.'; end if;
+  if p_tipo not in ('joyeria', 'furgon') then raise exception 'Ese golpe no existe.'; end if;
+  if privado.nivel(j.xp) < 4 then raise exception 'Para planear un golpe necesitas nivel 4.'; end if;
+  if j.oficio = 'policia' then raise exception 'Eres policía: tú no planeas golpes.'; end if;
+  if exists (select 1 from public.planes where banda = j.banda) then raise exception 'Tu banda ya tiene un golpe en preparación.'; end if;
+  insert into public.planes (banda, tipo, jefe) values (j.banda, p_tipo, j.id);
+  insert into public.charla (banda, jugador, nombre, texto) values (j.banda, null, 'Aviso',
+    j.nombre || ' prepara un golpe: ' || case p_tipo when 'joyeria' then 'la joyería' else 'el furgón blindado' end || '. Apuntaos con un papel.');
+end $$;
+
+create or replace function public.apuntarse_golpe(p_papel text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  p public.planes;
+begin
+  perform privado.libre(j);
+  if p_papel not in ('conductor', 'vigilante', 'cerrajero', 'musculo') then raise exception 'Ese papel no existe.'; end if;
+  select * into p from public.planes where banda = j.banda for update;
+  if not found then raise exception 'Tu banda no tiene ningún golpe en preparación.'; end if;
+  if privado.nivel(j.xp) < 4 then raise exception 'Para entrar en el golpe necesitas nivel 4.'; end if;
+  if j.oficio = 'policia' then raise exception 'Eres policía: no puedes entrar en el golpe.'; end if;
+  if j.energia < 30 then raise exception 'El golpe pide 30 de energía.'; end if;
+  if exists (select 1 from jsonb_each_text(p.equipo) e where e.value = p_papel and e.key <> j.id::text) then raise exception 'Ese papel ya está cogido.'; end if;
+  update public.planes set equipo = equipo || jsonb_build_object(j.id::text, p_papel) where banda = p.banda;
+end $$;
+
+create or replace function public.cancelar_golpe()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare j public.jugadores := privado.jugador_actual();
+begin
+  delete from public.planes p where p.banda = j.banda
+     and (p.jefe = j.id or exists (select 1 from public.bandas b where b.id = p.banda and b.jefe = j.id));
+  if not found then raise exception 'Solo quien planeó el golpe (o el jefe de la banda) puede cancelarlo.'; end if;
+end $$;
+
+create or replace function public.ejecutar_golpe()
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  p       public.planes;
+  m       record;
+  v_ids   uuid[] := '{}';
+  v_min   int;
+  v_p     numeric;
+  v_botin int;
+  v_parte int;
+  v_carcel int;
+  v_ok    boolean;
+begin
+  select * into p from public.planes where banda = j.banda for update;
+  if not found then raise exception 'Tu banda no tiene ningún golpe en preparación.'; end if;
+  if p.jefe <> j.id then raise exception 'La orden la da quien planeó el golpe.'; end if;
+  v_min := case p.tipo when 'joyeria' then 3 else 4 end;
+  v_p := case p.tipo when 'joyeria' then 0.45 else 0.35 end;
+  v_carcel := case p.tipo when 'joyeria' then 30 else 45 end;
+  for m in select x.*, e.value as papel from jsonb_each_text(p.equipo) e join public.jugadores x on x.id = e.key::uuid
+            where x.banda = p.banda and x.energia >= 30 and x.viaje_destino is null
+              and (x.carcel_hasta is null or x.carcel_hasta <= now()) and (x.hospital_hasta is null or x.hospital_hasta <= now())
+            for update of x loop
+    v_ids := v_ids || m.id;
+    v_p := v_p + case m.papel
+      when 'conductor' then case coalesce(m.aspecto ->> 'vehiculo', '') when '' then 0 when 'coche' then 0.12 else 0.06 end
+      when 'vigilante' then least(0.10, m.destreza / 1000.0)
+      when 'cerrajero' then least(0.10, m.velocidad / 1000.0)
+      else least(0.12, coalesce((select a.bono from public.armas a where a.id = m.arma), 0) / 400.0) end;
+  end loop;
+  if coalesce(array_length(v_ids, 1), 0) < v_min then
+    raise exception 'Hacen falta % personas listas (libres y con 30 de energía) y sois %.', v_min, coalesce(array_length(v_ids, 1), 0);
+  end if;
+  v_p := least(0.9, v_p + 0.03 * (array_length(v_ids, 1) - v_min));
+  v_ok := random() < v_p;
+  delete from public.planes where banda = p.banda;
+  if v_ok then
+    v_botin := case p.tipo when 'joyeria' then 2400 + floor(random() * 1201)::int else 5000 + floor(random() * 3001)::int end;
+    if privado.evento_ciudad() = 'furgon' then v_botin := round(v_botin * 1.5); end if;
+    v_parte := v_botin / array_length(v_ids, 1);
+    update public.jugadores set energia = energia - 30, dinero = dinero + v_parte, fama = least(100, fama + 8), xp = xp + 20 where id = any (v_ids);
+    update public.bandas set respeto = respeto + 5 where id = p.banda;
+    insert into public.registro (barrio, texto)
+      select j.barrio, '💰 «' || b.nombre || '» da el golpe ' || case p.tipo when 'joyeria' then 'de la joyería' else 'del furgón blindado' end || ' y se reparte ' || v_botin || ' ¤.' from public.bandas b where b.id = p.banda;
+  else
+    v_parte := 0;
+    update public.jugadores set energia = energia - 30, fama = least(100, fama + 4), felicidad = greatest(0, felicidad - 10),
+           carcel_hasta = now() + v_carcel * interval '1 minute' where id = any (v_ids);
+    insert into public.registro (barrio, texto)
+      select j.barrio, '🚔 El golpe de «' || b.nombre || '» sale mal: ' || array_length(v_ids, 1) || ' detenidos, ' || v_carcel || ' minutos de cárcel.' from public.bandas b where b.id = p.banda;
+  end if;
+  insert into public.charla (banda, jugador, nombre, texto) values (p.banda, null, 'Aviso',
+    case when v_ok then 'Golpe limpio: ' || v_parte || ' ¤ por cabeza.' else 'Nos han pillado. A la cárcel ' || v_carcel || ' minutos.' end);
+  return jsonb_build_object('ok', v_ok, 'parte', v_parte, 'gente', array_length(v_ids, 1), 'carcel', v_carcel, 'prob', round(v_p * 100));
+end $$;
+
+-- ---------- Subastas de objetos de colección ----------
+create or replace function public.subastar(p_hallazgo text, p_salida int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  v_plazo interval := case when to_regnamespace('solo') is null then interval '24 hours' else interval '2 hours' end;
+begin
+  if p_salida is null or p_salida < 10 or p_salida > 100000 then raise exception 'El precio de salida debe estar entre 10 y 100000 ¤.'; end if;
+  if (select count(*) from public.subastas where vendedor = j.id and not cerrada) >= 3 then raise exception 'Solo puedes tener 3 subastas abiertas a la vez.'; end if;
+  update public.hallados set cantidad = cantidad - 1 where jugador = j.id and hallazgo = p_hallazgo and cantidad > 1;
+  if not found then
+    delete from public.hallados where jugador = j.id and hallazgo = p_hallazgo;
+    if not found then raise exception 'No tienes ese objeto.'; end if;
+  end if;
+  insert into public.subastas (vendedor, hallazgo, salida, fin) values (j.id, p_hallazgo, p_salida, now() + v_plazo);
+  insert into public.registro (barrio, texto)
+    select j.barrio, '🔨 ' || j.nombre || ' saca a subasta «' || h.nombre || '» desde ' || p_salida || ' ¤.' from public.hallazgos h where h.id = p_hallazgo;
+end $$;
+
+-- Pujar: el dinero queda retenido y se devuelve si alguien te supera (cada puja, un 5 % más como mínimo)
+create or replace function public.pujar(p_subasta bigint, p_cantidad int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  s public.subastas;
+  v_min int;
+  v_pago int;
+begin
+  select * into s from public.subastas where id = p_subasta for update;
+  if not found or s.cerrada or s.fin <= now() then raise exception 'Esa subasta ya ha terminado.'; end if;
+  if s.vendedor = j.id then raise exception 'No puedes pujar en tu propia subasta.'; end if;
+  v_min := case when s.pujador is null then s.salida else s.puja + greatest(1, s.puja / 20) end;
+  if p_cantidad is null or p_cantidad < v_min then raise exception 'La puja mínima ahora es de % ¤.', v_min; end if;
+  v_pago := p_cantidad - case when s.pujador = j.id then s.puja else 0 end;
+  if j.dinero < v_pago then raise exception 'No llevas tanto dinero encima.'; end if;
+  if s.pujador is not null and s.pujador <> j.id then update public.jugadores set dinero = dinero + s.puja where id = s.pujador; end if;
+  update public.jugadores set dinero = dinero - v_pago where id = j.id;
+  update public.subastas set puja = p_cantidad, pujador = j.id, fin = greatest(fin, now() + interval '5 minutes') where id = s.id;
+end $$;
+
+-- ---------- Préstamos entre vecinos ----------
+create or replace function public.ofrecer_prestamo(p_nombre text, p_cantidad int, p_interes int, p_dias int)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  o uuid;
+begin
+  if p_cantidad is null or p_cantidad < 50 or p_cantidad > 20000 then raise exception 'Se puede prestar entre 50 y 20000 ¤.'; end if;
+  if p_interes is null or p_interes < 0 or p_interes > 50 then raise exception 'El interés va del 0 al 50 %%.'; end if;
+  if p_dias is null or p_dias < 1 or p_dias > 14 then raise exception 'El plazo va de 1 a 14 días.'; end if;
+  select id into o from public.jugadores where lower(nombre) = lower(btrim(coalesce(p_nombre, '')));
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if o = j.id then raise exception 'No puedes prestarte a ti mismo.'; end if;
+  if (select count(*) from public.prestamos where de = j.id and estado = 'ofrecido') >= 5 then raise exception 'Tienes demasiadas ofertas pendientes: retira alguna.'; end if;
+  if j.dinero < p_cantidad then raise exception 'No llevas tanto dinero encima.'; end if;
+  update public.jugadores set dinero = dinero - p_cantidad where id = j.id;
+  insert into public.prestamos (de, a, cantidad, devolver, dias) values (j.id, o, p_cantidad, round(p_cantidad * (1 + p_interes / 100.0)), p_dias);
+end $$;
+
+-- Quien recibe la oferta la acepta o la rechaza; quien la hizo puede retirarla mientras no se acepte
+create or replace function public.responder_prestamo(p_id bigint, p_acepta boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  p public.prestamos;
+begin
+  select * into p from public.prestamos where id = p_id and estado = 'ofrecido' and (a = j.id or de = j.id) for update;
+  if not found then raise exception 'Esa oferta ya no está disponible.'; end if;
+  if coalesce(p_acepta, false) and p.a = j.id then
+    update public.jugadores set dinero = dinero + p.cantidad where id = j.id;
+    update public.prestamos set estado = 'activo', vence = now() + p.dias * interval '1 day' where id = p.id;
+  else
+    if coalesce(p_acepta, false) then raise exception 'Tu propia oferta solo puedes retirarla.'; end if;
+    update public.jugadores set dinero = dinero + p.cantidad where id = p.de;
+    delete from public.prestamos where id = p.id;
+  end if;
+end $$;
+
+-- Devolver (todo o lo que lleves encima)
+create or replace function public.devolver_prestamo(p_id bigint)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  p public.prestamos;
+  v int;
+begin
+  select * into p from public.prestamos where id = p_id and a = j.id and estado in ('activo', 'moroso') for update;
+  if not found then raise exception 'No tienes ese préstamo pendiente.'; end if;
+  v := least(p.devolver, j.dinero);
+  if v <= 0 then raise exception 'No llevas dinero encima para devolver.'; end if;
+  update public.jugadores set dinero = dinero - v where id = j.id;
+  update public.jugadores set dinero = dinero + v where id = p.de;
+  update public.prestamos set devolver = devolver - v, estado = case when devolver - v <= 0 then 'pagado' else estado end where id = p.id;
+  return v;
+end $$;
+
+-- ---------- Parejas y socios ----------
+-- Pareja: +5 de energía máxima para los dos (el anillo cuesta 500 ¤).
+-- Socio: +5 % de sueldo para los dos (la notaría cuesta 300 ¤).
+create or replace function public.proponer(p_nombre text, p_tipo text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  o public.jugadores;
+  v_coste int;
+begin
+  if p_tipo not in ('pareja', 'socio') then raise exception 'Eso no se puede proponer.'; end if;
+  select * into o from public.jugadores where lower(nombre) = lower(btrim(coalesce(p_nombre, '')));
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if o.id = j.id then raise exception 'Eso tendrá que ser con otra persona.'; end if;
+  if (p_tipo = 'pareja' and j.pareja is not null) or (p_tipo = 'socio' and j.socio is not null) then raise exception 'Ya tienes %: rompe antes el vínculo.', p_tipo; end if;
+  if (p_tipo = 'pareja' and o.pareja is not null) or (p_tipo = 'socio' and o.socio is not null) then raise exception '% ya tiene %.', o.nombre, p_tipo; end if;
+  if exists (select 1 from public.propuestas where de = j.id and tipo = p_tipo) then raise exception 'Ya tienes una propuesta pendiente: retírala antes.'; end if;
+  v_coste := case p_tipo when 'pareja' then 500 else 300 end;
+  if j.dinero < v_coste then raise exception 'Hacen falta % ¤ y no te llega.', v_coste; end if;
+  update public.jugadores set dinero = dinero - v_coste where id = j.id;
+  insert into public.propuestas (de, a, tipo) values (j.id, o.id, p_tipo);
+end $$;
+
+-- Responder a una propuesta recibida, o retirar la propia (p_acepta = false)
+create or replace function public.responder_propuesta(p_nombre text, p_tipo text, p_acepta boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  o public.jugadores;
+begin
+  select * into o from public.jugadores where lower(nombre) = lower(btrim(coalesce(p_nombre, ''))) for update;
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if not coalesce(p_acepta, false) then
+    delete from public.propuestas where tipo = p_tipo and ((de = o.id and a = j.id) or (de = j.id and a = o.id));
+    if not found then raise exception 'No hay ninguna propuesta pendiente con %.', o.nombre; end if;
+    return;
+  end if;
+  delete from public.propuestas where tipo = p_tipo and de = o.id and a = j.id;
+  if not found then raise exception '% no te ha propuesto nada.', o.nombre; end if;
+  if p_tipo = 'pareja' then
+    if j.pareja is not null or o.pareja is not null then raise exception 'Uno de los dos ya tiene pareja.'; end if;
+    update public.jugadores set pareja = case when id = j.id then o.id else j.id end, felicidad = least(100, felicidad + 20) where id in (j.id, o.id);
+    insert into public.registro (barrio, texto) values (j.barrio, '💍 ' || o.nombre || ' y ' || j.nombre || ' se casan. ¡Vivan los novios!');
+  else
+    if j.socio is not null or o.socio is not null then raise exception 'Uno de los dos ya tiene socio.'; end if;
+    update public.jugadores set socio = case when id = j.id then o.id else j.id end where id in (j.id, o.id);
+    insert into public.registro (barrio, texto) values (j.barrio, '🤝 ' || o.nombre || ' y ' || j.nombre || ' se hacen socios.');
+  end if;
+  delete from public.propuestas where tipo = p_tipo and (de in (j.id, o.id) or a in (j.id, o.id));
+end $$;
+
+create or replace function public.romper(p_tipo text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  v_otro uuid;
+begin
+  if p_tipo = 'pareja' then
+    v_otro := j.pareja;
+    if v_otro is null then raise exception 'No tienes pareja.'; end if;
+    update public.jugadores set pareja = null, felicidad = greatest(0, felicidad - 15) where id in (j.id, v_otro);
+  elsif p_tipo = 'socio' then
+    v_otro := j.socio;
+    if v_otro is null then raise exception 'No tienes socio.'; end if;
+    update public.jugadores set socio = null where id in (j.id, v_otro);
+  else raise exception 'Eso no existe.';
+  end if;
+  insert into public.registro (barrio, texto)
+    select j.barrio, case p_tipo when 'pareja' then '💔 ' else '📄 ' end || j.nombre || ' y ' || x.nombre || case p_tipo when 'pareja' then ' se separan.' else ' disuelven su sociedad.' end
+      from public.jugadores x where x.id = v_otro;
+end $$;
+
+-- ---------- Cofre semanal ----------
+-- Con 15 misiones cobradas en la semana se abre un cofre: de 300 a 700 ¤ y 40 de experiencia
+create or replace function public.abrir_cofre()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  v int;
+begin
+  if j.semana ->> 'sem' is distinct from privado.semana() or coalesce((j.semana ->> 'n')::int, 0) < 15 then
+    raise exception 'El cofre se abre con 15 misiones cobradas en la semana.';
+  end if;
+  if coalesce((j.semana ->> 'abierto')::boolean, false) then raise exception 'Ya has abierto el cofre de esta semana.'; end if;
+  v := 300 + floor(random() * 401)::int;
+  update public.jugadores set dinero = dinero + v, xp = xp + 40, semana = jsonb_set(semana, '{abierto}', 'true'::jsonb) where id = j.id;
+  return v;
+end $$;
+
+-- ---------- Propiedades que rinden solas ----------
+create or replace function public.comprar_inmueble(p_inmueble text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  i public.inmuebles;
+begin
+  select * into i from public.inmuebles where id = p_inmueble;
+  if not found then raise exception 'Esa propiedad no existe.'; end if;
+  if exists (select 1 from public.propiedades where jugador = j.id and inmueble = i.id) then raise exception 'Ya tienes: %.', i.nombre; end if;
+  if privado.nivel(j.xp) < i.nivel then raise exception '% pide nivel %.', i.nombre, i.nivel; end if;
+  if j.dinero < i.precio then raise exception 'Cuesta % ¤ y no te llega.', i.precio; end if;
+  update public.jugadores set dinero = dinero - i.precio where id = j.id;
+  update public.barrios set fondos = fondos + i.precio / 10 where id = j.barrio;
+  insert into public.propiedades (jugador, inmueble) values (j.id, i.id);
+  insert into public.registro (barrio, texto) values (j.barrio, '🔑 ' || j.nombre || ' compra una propiedad: ' || i.nombre || '.');
+end $$;
+
+-- Cobrar las rentas: cada propiedad paga por hora completa y solo acumula hasta su tope
+create or replace function public.recoger_rentas()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j       public.jugadores := privado.jugador_actual();
+  r       record;
+  v_h     int;
+  v_total int := 0;
+begin
+  for r in select p.inmueble, p.recogido, i.renta, i.tope from public.propiedades p join public.inmuebles i on i.id = p.inmueble
+            where p.jugador = j.id for update of p loop
+    v_h := floor(extract(epoch from (now() - r.recogido)) / 3600)::int;
+    if v_h < 1 then continue; end if;
+    v_total := v_total + r.renta * least(v_h, r.tope);
+    update public.propiedades
+       set recogido = case when v_h >= r.tope then now() else r.recogido + v_h * interval '1 hour' end
+     where jugador = j.id and inmueble = r.inmueble;
+  end loop;
+  if v_total <= 0 then raise exception 'Todavía no hay rentas que cobrar: se pagan por hora completa.'; end if;
+  update public.jugadores set dinero = dinero + v_total where id = j.id;
+  return v_total;
+end $$;
+
+-- ---------- Oficios ----------
+-- A nivel 5 se elige oficio. El primero es gratis; cambiar cuesta 2000 ¤.
+--   comerciante: vende la maleta un 15 % más cara      mecanico: mejoras un 30 % más baratas y trayectos un 5 % más cortos
+--   medico: su alta es gratis y cobra por atender a otros      policia: detiene a quien tiene fama criminal (y no puede dar golpes)
+create or replace function public.elegir_oficio(p_oficio text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  v_coste int;
+begin
+  if p_oficio not in ('comerciante', 'mecanico', 'medico', 'policia') then raise exception 'Ese oficio no existe.'; end if;
+  if privado.nivel(j.xp) < 5 then raise exception 'Los oficios se eligen a nivel 5.'; end if;
+  if j.oficio = p_oficio then raise exception 'Ese ya es tu oficio.'; end if;
+  if p_oficio = 'policia' and j.fama >= 10 then raise exception 'Con % de fama criminal no te admiten en la policía: bájala de 10.', j.fama; end if;
+  v_coste := case when j.oficio is null then 0 else 2000 end;
+  if j.dinero < v_coste then raise exception 'Cambiar de oficio cuesta % ¤ y no te llega.', v_coste; end if;
+  update public.jugadores set dinero = dinero - v_coste, oficio = p_oficio, oficio_cambios = oficio_cambios + 1 where id = j.id;
+  insert into public.registro (barrio, texto) values (j.barrio, '🎓 ' || j.nombre || ' empieza a trabajar de ' ||
+    case p_oficio when 'comerciante' then 'comerciante' when 'mecanico' then 'mecánico' when 'medico' then 'médico' else 'policía' end || '.');
+end $$;
+
+-- El médico da el alta a un vecino hospitalizado y cobra del ayuntamiento
+create or replace function public.atender(p_nombre text)
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  o public.jugadores;
+  v int;
+begin
+  perform privado.libre(j);
+  if j.oficio is distinct from 'medico' then raise exception 'Solo los médicos pueden dar altas.'; end if;
+  if j.energia < 10 then raise exception 'Estás sin fuerzas: atender pide 10 de energía.'; end if;
+  select * into o from public.jugadores where lower(nombre) = lower(trim(p_nombre)) for update;
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if o.id = j.id then raise exception 'A ti ya te sale gratis el alta.'; end if;
+  if o.hospital_hasta is null or o.hospital_hasta <= now() then raise exception '% no está en el hospital.', o.nombre; end if;
+  v := least(150, 20 + 3 * ceil(extract(epoch from (o.hospital_hasta - now())) / 60)::int);
+  update public.jugadores set hospital_hasta = null where id = o.id;
+  update public.jugadores set energia = energia - 10, dinero = dinero + v, xp = xp + 5 where id = j.id;
+  insert into public.registro (barrio, texto) values (o.barrio, '🩺 ' || j.nombre || ' da el alta a ' || o.nombre || '.');
+  return v;
+end $$;
+
+-- El policía intenta detener a alguien con fama criminal (20 o más)
+create or replace function public.detener(p_nombre text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  o public.jugadores;
+  v_p float;
+  v   int;
+begin
+  perform privado.libre(j);
+  if j.oficio is distinct from 'policia' then raise exception 'Solo la policía puede detener a alguien.'; end if;
+  if j.energia < 20 then raise exception 'Estás sin fuerzas: una detención pide 20 de energía.'; end if;
+  select * into o from public.jugadores where lower(nombre) = lower(trim(p_nombre)) for update;
+  if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
+  if o.id = j.id then raise exception 'No puedes detenerte a ti mismo.'; end if;
+  if o.fama < 20 then raise exception '% no tiene bastante fama criminal para una orden de detención (hacen falta 20).', o.nombre; end if;
+  if o.carcel_hasta is not null and o.carcel_hasta > now() then raise exception '% ya está en la cárcel.', o.nombre; end if;
+  if o.hospital_hasta is not null and o.hospital_hasta > now() then raise exception '% está en el hospital.', o.nombre; end if;
+  if o.viaje_destino is not null then raise exception '% está de viaje, fuera de la ciudad.', o.nombre; end if;
+  if o.escudo_hasta is not null and o.escudo_hasta > now() then raise exception '% ha tenido lío hace poco: espera a que se confíe.', o.nombre; end if;
+  v_p := least(0.85, greatest(0.2, 0.15 + (j.velocidad + j.destreza)::float / (j.velocidad + j.destreza + o.velocidad + o.destreza)));
+  update public.jugadores set energia = energia - 20 where id = j.id;
+  if random() < v_p then
+    v := 4 * o.fama;
+    update public.jugadores set carcel_hasta = now() + interval '15 minutes', fama = greatest(0, fama - 10),
+           escudo_hasta = now() + interval '60 minutes' where id = o.id;
+    update public.jugadores set dinero = dinero + v, xp = xp + 12 where id = j.id;
+    perform privado.avanza(j.id, 'pelea');
+    insert into public.registro (barrio, texto) values (o.barrio, '🚓 El agente ' || j.nombre || ' detiene a ' || o.nombre || ': 15 minutos de cárcel.');
+    return jsonb_build_object('ok', true, 'premio', v, 'nombre', o.nombre);
+  end if;
+  update public.jugadores set hospital_hasta = now() + interval '5 minutes' where id = j.id;
+  update public.jugadores set escudo_hasta = now() + interval '30 minutes' where id = o.id;
+  insert into public.registro (barrio, texto) values (o.barrio, '🚓 ' || o.nombre || ' se le escapa al agente ' || j.nombre || '.');
+  return jsonb_build_object('ok', false, 'premio', 0, 'nombre', o.nombre);
 end $$;
 
 -- ---------- La sede de la banda ----------
@@ -3128,7 +3788,13 @@ begin
   end if;
   if coalesce(t -> 'cobradas', '[]'::jsonb) ? m.id then raise exception 'Esa misión ya está cobrada.'; end if;
   t := jsonb_set(t, '{cobradas}', coalesce(t -> 'cobradas', '[]'::jsonb) || to_jsonb(m.id));
-  update public.jugadores set dinero = dinero + m.premio, xp = xp + m.xp, tareas = t where id = j.id;
+  update public.jugadores
+     set dinero = dinero + m.premio, xp = xp + m.xp, tareas = t,
+         semana = case when semana ->> 'sem' = privado.semana()
+                       then jsonb_set(semana, '{n}', to_jsonb(coalesce((semana ->> 'n')::int, 0) + 1))
+                       else jsonb_build_object('sem', privado.semana(), 'n', 1, 'abierto', false) end
+   where id = j.id;
+  update public.barrios set puntos = puntos + 2 where id = j.barrio;
   return m.premio;
 end $$;
 
@@ -3391,7 +4057,11 @@ begin
     'viajar(text)', 'comprar_mercancia(text, int)', 'regresar()', 'vender_maleta()', 'matricularse(text)',
     'ruleta(int, text)', 'comprar_acciones(text, int)', 'vender_acciones(text, int)',
     'crear_banda(text, text, text)', 'mudar_sede(text)', 'reunirse()', 'decir_banda(text)', 'unirse_banda(uuid)', 'salir_banda()', 'donar_banda(int)', 'expulsar(text)', 'declarar_guerra(uuid)',
-    'mejorar_vehiculo(text)', 'comprar_arma(text)', 'equipar(text)', 'premio_diario()', 'cobrar_mision(text)', 'canjear_invitacion(text)'
+    'mejorar_vehiculo(text)', 'comprar_arma(text)', 'equipar(text)', 'premio_diario()', 'cobrar_mision(text)', 'canjear_invitacion(text)',
+    'planear_golpe(text)', 'apuntarse_golpe(text)', 'cancelar_golpe()', 'ejecutar_golpe()', 'subastar(text, int)', 'pujar(bigint, int)',
+    'ofrecer_prestamo(text, int, int, int)', 'responder_prestamo(bigint, boolean)', 'devolver_prestamo(bigint)',
+    'proponer(text, text)', 'responder_propuesta(text, text, boolean)', 'romper(text)',
+    'abrir_cofre()', 'comprar_inmueble(text)', 'recoger_rentas()', 'elegir_oficio(text)', 'atender(text)', 'detener(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -3414,7 +4084,7 @@ declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
                                 'inventario', 'anuncios', 'candidatos', 'votos', 'hallados', 'combates', 'recompensas',
-                                'bandas', 'guerras', 'maleta', 'valores', 'cartera', 'arsenal', 'charla'] loop
+                                'bandas', 'guerras', 'maleta', 'valores', 'cartera', 'arsenal', 'charla', 'propiedades', 'temporadas', 'planes', 'subastas', 'prestamos', 'propuestas'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
