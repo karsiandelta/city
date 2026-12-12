@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#0f131a">
   <title>Ciudad de Barrios</title>
   <link rel="stylesheet" href="vendor/fuentes/fuentes.css">
-  <link rel="stylesheet" href="style.css">
+  <script>document.write('<link rel="stylesheet" href="style.css?v=' + Math.floor(Date.now() / 300000) + '">');</script>
+  <noscript><link rel="stylesheet" href="style.css"></noscript>
 </head>
 <body>
   <header class="top">
@@ -20,11 +21,18 @@
   <main id="app"><p class="nota">Cargando la ciudad…</p></main>
   <div id="aviso" role="status" aria-live="polite"></div>
   <script src="vendor/supabase.js"></script>
-  <script src="config.js"></script>
-  <script src="solo.js"></script>
-  <script src="pixel.js"></script>
-  <script src="vida.js"></script>
-  <script src="ayuda.js"></script>
-  <script src="game.js"></script>
+  <script>
+    // Los archivos del juego se piden con una marca que cambia cada 5 minutos:
+    // así el navegador no se queda con una versión antigua tras una actualización.
+    (function () {
+      var v = Math.floor(Date.now() / 300000);
+      ['config.js', 'solo.js', 'pixel.js', 'vida.js', 'ayuda.js', 'game.js'].forEach(function (f) {
+        var s = document.createElement('script');
+        s.src = f + '?v=' + v;
+        s.async = false;
+        document.body.appendChild(s);
+      });
+    })();
+  </script>
 </body>
 </html>
