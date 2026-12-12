@@ -36,6 +36,21 @@ const Solo = (() => {
   // a mitad de una acción del jugador.
   let cola = Promise.resolve();
   const enCola = (fn) => { const p = cola.then(fn, fn); cola = p.catch(() => {}); return p; };
+  // Lo que pide el jugador va siempre por delante de los vecinos simulados:
+  // ellos esperan a que no quede nada suyo pendiente (ni recién terminado)
+  let delJugador = 0;
+  let ultimoJugador = 0;
+  const jugador = (fn) => {
+    delJugador++;
+    const fin = () => { delJugador--; ultimoJugador = Date.now(); };
+    const p = enCola(fn);
+    p.then(fin, fin);
+    return p;
+  };
+  const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  async function cederPaso() {
+    while (delJugador > 0 || Date.now() - ultimoJugador < 600) await pausa(120);
+  }
 
   const azar = (n) => Math.floor(Math.random() * n);
   const elige = (lista) => lista[azar(lista.length)];
@@ -170,10 +185,14 @@ const Solo = (() => {
   async function poblar() {
     if (poblando) return;
     poblando = true;
+    let llegados = 0;
     try {
       for (let i = 0; i < MAXIMO; i++) {
+        await cederPaso();
         if (!(await enCola(llegaVecino))) break;
         if (i % 3 === 2) alCambiar();
+        // Pasada la fundación, la gente llega de pocos en pocos (aunque lleves horas sin entrar)
+        if (++llegados >= 3 && (await enCola(() => uno(`select count(*)::int as n from public.jugadores`))).n > FUNDADORES + 1) break;
       }
     } catch (e) { /* se reintenta en el siguiente latido */ }
     poblando = false;
@@ -759,14 +778,14 @@ const Solo = (() => {
     const total = await enCola(() => uno(`select count(*)::int as n from public.jugadores where id <> $1`, [YO]));
     const cuantos = Math.max(n, Math.min(7, Math.ceil(total.n / 9)));
     const bots = await enCola(() => todos(`select id from public.jugadores where id <> $1 order by random() limit $2`, [YO, cuantos]));
-    for (const b of bots) await enCola(() => vivir(b.id, op));
+    for (const b of bots) { await cederPaso(); await enCola(() => vivir(b.id, op)); }
   }
 
   // La ciudad sigue su vida mientras no estás: al volver se simula lo ocurrido
   // (hasta un tope, y casi sin llenar el chat)
   let visto = 0;
   async function ponerseAlDia(ms) {
-    const rondas = Math.min(40, Math.floor(ms / 60000 / 2));
+    const rondas = Math.min(20, Math.floor(ms / 60000 / 2));
     for (let i = 0; i < rondas; i++) {
       await ronda(3, { sinHorario: true, callado: Math.random() < 0.85 });
       if (i % 10 === 9) alCambiar();
@@ -807,7 +826,7 @@ const Solo = (() => {
       },
       limit(n) { q.limite = ` limit ${Number(n) || 1}`; return api; },
       then(ok, mal) {
-        return enCola(async () => {
+        return jugador(async () => {
           if (!/^[a-z_]+$/.test(tabla)) return { data: null, error: { message: 'Tabla desconocida.' } };
           try {
             const { rows } = await db.query(`select * from public.${tabla}${q.orden}${q.limite}`);
@@ -823,12 +842,12 @@ const Solo = (() => {
     alCambiar = avisarCambio || alCambiar;
     await preparar();
     visto = Number(await estado('visto')) || 0;
-    setTimeout(latido, 1500);
+    setTimeout(latido, 4000);
     setInterval(latido, 12000);
     const sesion = { data: { session: { user: { id: YO } }, user: { id: YO } }, error: null };
     return {
       from: consulta,
-      rpc: (nombre, args) => enCola(async () => {
+      rpc: (nombre, args) => jugador(async () => {
         try {
           const data = await accion(YO, nombre, args);
           return { data, error: null };
