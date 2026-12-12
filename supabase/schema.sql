@@ -1258,7 +1258,7 @@ begin
       raise exception 'El taller está parado: el barrio no tiene materiales.';
     end if;
     update public.barrios
-       set materiales = materiales - 2, bienes = bienes + round(2 * v_prod) where id = b.id;
+       set materiales = materiales - 2, bienes = bienes + round(3 * v_prod) where id = b.id;
   end if;
 
   update public.jugadores

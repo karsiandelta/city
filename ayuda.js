@@ -120,7 +120,7 @@ function htmlAyuda() {
         '<strong>Antigüedad</strong>: +1 % por cada turno hecho en ese puesto, hasta +25 %. Si cambias de trabajo, vuelve a cero.',
         '<strong>Felicidad</strong>: +20 % con 70 o más; −20 % con menos de 30.',
         '<strong>Fiesta mayor</strong> en tu barrio: +50 % ese día.'])}<p>De ahí se descuenta el impuesto de tu barrio (lo fija el alcalde, entre 0 y ${CFG.impuestoMax} %), que va a los fondos del barrio.</p>`],
-      ['¿Qué producen la granja, la fábrica y el taller?', `<p>Además de pagarte, cada turno añade recursos al almacén del barrio: la granja +4 🌾, la fábrica +3 🧱 y el taller +2 📦 (el taller gasta 2 🧱 por turno; si no hay, se para). Si es la especialidad del barrio, produce un 50 % más, y el doble si ese día hay racha productiva.</p>`],
+      ['¿Qué producen la granja, la fábrica y el taller?', `<p>Además de pagarte, cada turno añade recursos al almacén del barrio: la granja +4 🌾, la fábrica +3 🧱 y el taller +3 📦 (el taller gasta 2 🧱 por turno; si no hay, se para). Si es la especialidad del barrio, produce un 50 % más, y el doble si ese día hay racha productiva.</p>`],
       ['¿Qué son los encargos?', `<p>Trabajillos sueltos en <strong>Mi vida</strong>, sin necesidad de contrato. También pagan impuesto.</p>${tablaEncargos}<p>Repartir paga el doble si tienes coche y un 50 % más con bici o patinete. Programar exige tener un ordenador.</p>`],
       ['¿Puedo dejar el trabajo?', `<p>Sí, con «Dimitir», sin coste. Pierdes la antigüedad acumulada.</p>`],
     ]],

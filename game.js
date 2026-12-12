@@ -36,7 +36,7 @@ const TIPOS = {
     actividad: { texto: 'Cada sesión sube 1 punto tu energía máxima (hasta +20)', efecto: '+8 😊 · +1 💪', boton: 'Entrenar', precio: 10, energia: 20 } },
   granja: { zona: 'industrial', icono: '🚜', nombre: 'Granja', coste: 400, mat: 8, produce: 'alimentos', base: 4 },
   fabrica: { zona: 'industrial', icono: '🏭', nombre: 'Fábrica', coste: 500, mat: 10, produce: 'materiales', base: 3 },
-  taller: { zona: 'industrial', icono: '🔧', nombre: 'Taller', coste: 500, mat: 12, produce: 'bienes', base: 2 },
+  taller: { zona: 'industrial', icono: '🔧', nombre: 'Taller', coste: 500, mat: 12, produce: 'bienes', base: 3 },
   oficina: { zona: 'industrial', icono: '🏢', nombre: 'Oficina', coste: 800, mat: 20, nivel: 3 },
   mina: { zona: 'industrial', icono: '⛏', nombre: 'Mina', coste: 600, mat: 15, industria: 'Aquí se extrae mineral: hierro, cobre y silicio.' },
   planta: { zona: 'industrial', icono: '🏗', nombre: 'Planta', coste: 700, mat: 18, nivel: 2, industria: 'Convierte el mineral en piezas: acero, cable y chips.' },
