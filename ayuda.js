@@ -109,7 +109,7 @@ function htmlAyuda() {
       ['¿Para qué quiero una casa?', `<p>Con casa tu energía máxima pasa de ${CFG.energiaSinCasa} a ${CFG.energiaConCasa}, puedes comprar muebles y videoconsola (marcados con 🏠) y puedes reformarla y decorarla.</p>`],
       ['¿Cuánto cuesta?', `<p>El alquiler son <strong>${d(20)} al día</strong>. Pagas el primer día al entrar y después se cobra solo cada 24 horas, estés conectado o no. Ese dinero va a los fondos de tu barrio.</p>`],
       ['¿Qué pasa si no puedo pagar el alquiler?', `<p>Te desahucian: pierdes el piso (sale en las noticias del barrio) y tu energía máxima vuelve a ${CFG.energiaSinCasa}. Puedes volver a alquilar cuando tengas dinero. Las reformas que hubieras hecho se conservan para tu próxima casa.</p>`],
-      ['¿Cuánta gente cabe en un bloque?', `<p>6 vecinos por bloque. Si está lleno, el alcalde tiene que construir otro (caben hasta 4 edificios en la zona residencial).</p>`],
+      ['¿Cuánta gente cabe en un bloque?', `<p>6 vecinos por bloque en línea y 24 en el modo de un jugador. Si está lleno, el alcalde tiene que construir otro (caben hasta 4 edificios en la zona residencial).</p>`],
       ['¿Cómo reformo y decoro mi casa?', `<p>En <strong>Mi vida → Avatar y casa</strong>. Hay tres reformas (${REFORMAS.map(d).join(', ')}): cada una hace la casa más grande y da +5 de energía máxima. También puedes cambiar los colores de pared, tejado y puerta gratis y comprar extras (chimenea, valla, jardín, garaje, piscina).</p>`],
       ['¿Puedo cambiarme de barrio?', `<p>Sí: visita otro barrio desde el mapa y pulsa mudarte. Cuesta <strong>${d(CFG.mudanza)}</strong> y pierdes tu piso y tu trabajo (tendrás que buscarlos en el barrio nuevo). El alcalde no puede abandonar su barrio. Tu tienda, si tienes, se queda en el barrio donde la abriste.</p>`],
     ]],
@@ -228,6 +228,16 @@ function htmlAyuda() {
       ['¿Qué son las medallas?', `<p>Logros que se quedan para siempre en tu ficha (Mi vida › Resumen) y salen en las noticias del barrio cuando los consigues.</p>${tabla(['Medalla', 'Cómo se gana'],
         (ciudad.medallas || []).map((m) => [`${m.icono} ${esc(m.nombre)}`, esc(m.detalle)]))}`],
     ]],
+    ['🎯', 'Premio diario, misiones, taller y armas', [
+      ['¿Qué es el premio diario?', `<p>En <strong>Mi vida › Resumen</strong> puedes recoger un premio una vez al día: ${d(30)} más ${d(15)} por cada día seguido que lleves (hasta el séptimo), 20 de energía y algo de experiencia. Cada séptimo día seguido trae una paga extra de ${d(150)}. Si un día no entras, la racha vuelve a empezar.</p>`],
+      ['¿Cómo funcionan las misiones?', `<p>Cada día tienes estas misiones. El contador avanza solo mientras juegas y, al completarla, pulsas <strong>Cobrar</strong>. Vuelven a empezar cada día, igual que el premio diario (el día cambia a medianoche en hora universal: la una o las dos de la madrugada en España).</p>${tabla(['Misión', 'Premio', 'Experiencia'],
+        (ciudad.misiones || []).map((m) => [`${m.icono} ${esc(m.nombre)}`, d(m.premio), m.xp]))}`],
+      ['¿Para qué sirve tener vehículo?', `<p>Además de pagar más en los repartos, si lo llevas puesto (Mi vida › Avatar y casa) los <strong>viajes y las expediciones duran menos</strong>: con bicicleta un 10 % menos, con patinete un 15 % y con coche un 30 %. También ayuda a huir en los golpes: +3 puntos de éxito (+6 con coche).</p>`],
+      ['¿Qué mejoras tiene el taller?', `<p>Debajo de tu vehículo, en Mi vida › Avatar y casa. Se compran una sola vez y sirven para cualquier vehículo que lleves puesto; a pie no cuentan. Por mucho que mejores, un trayecto nunca baja del 40 % de su duración.</p>${tabla(['Mejora', 'Qué hace', 'Precio', 'Nivel'],
+        (ciudad.mejoras || []).map((m) => [`${m.icono} ${esc(m.nombre)}`, esc(m.detalle), d(m.precio), m.nivel]))}<p>El color del vehículo lo eliges gratis en el mismo sitio.</p>`],
+      ['¿Dónde consigo armas?', `<p>En el mercado negro de <strong>Mi vida › Bajos fondos</strong> (nivel 4). Un arma hace más daño en las peleas y sube la probabilidad de éxito de los golpes (un punto por cada 4 % de daño, hasta 12). Una protección reduce el daño que recibes. Llevas un arma y una protección a la vez, y lo que compras no se pierde ni se gasta. Algunas solo te las venden con fama criminal.</p>${tabla(['Objeto', 'Efecto', 'Precio', 'Nivel', 'Fama'],
+        (ciudad.armas || []).map((a) => [`${a.icono} ${esc(a.nombre)}`, a.tipo === 'arma' ? `+${a.bono} % de daño` : `−${a.bono} % de daño recibido`, d(a.precio), a.nivel, a.fama || '—']))}<p>Entre la protección y el chasis reforzado nunca se quita más de la mitad del daño.</p>`],
+    ]],
     ['🤝', 'Bandas y guerras', [
       ['¿Qué es una banda?', `<p>Un grupo de hasta 12 vecinos, de cualquier barrio. Los miembros no pueden atacarse entre sí, cada pelea que gana uno suma 1 de respeto a la banda, y hay una clasificación de bandas en el Ranking. Se gestiona en <strong>Mi vida › Banda</strong>.</p>`],
       ['¿Cómo fundo o entro en una?', lista([
@@ -263,7 +273,7 @@ function htmlAyuda() {
     ]],
     ['🎮', 'Modo de un jugador', [
       ['¿Qué es?', `<p>Una partida privada, con las mismas reglas, que funciona dentro de tu navegador. Se entra con «Jugar en solitario» en la pantalla de inicio. La primera vez descarga unos 17 MB.</p>`],
-      ['¿Quiénes son los demás vecinos?', `<p>Son vecinos simulados que se comportan como jugadores: la ciudad empieza con un alcalde en cada barrio y tres vecinos en el tuyo, y después va llegando gente nueva: uno cada 4 minutos hasta ser 26 y, después, uno cada 12 minutos mientras queden pisos libres en algún barrio (hasta 72). Si los alcaldes construyen más viviendas, sigue viniendo gente.</p>${lista([
+      ['¿Quiénes son los demás vecinos?', `<p>Son vecinos simulados que se comportan como jugadores: la ciudad empieza con un alcalde en cada barrio y tres vecinos en el tuyo, y después va llegando gente nueva: uno cada 4 minutos hasta ser 26 y, después, uno cada 2 minutos mientras queden pisos libres en algún barrio, hasta <strong>1000 vecinos</strong>. Para que quepan, en este modo cada bloque tiene 24 pisos (en línea son 6) y cada edificio cuatro veces más puestos de trabajo. Con tanta gente no todos se mueven a la vez: en cada momento actúa un grupo distinto.</p>${lista([
         'Cada uno tiene su <strong>carácter</strong>: currantes, comerciantes, estudiosos, fiesteros, industriales, ahorradores y algún pillo.',
         'Siguen un <strong>horario</strong> con la hora real: trabajan sobre todo por la mañana y por la tarde, salen por la noche y de madrugada casi todos duermen.',
         'Atienden sus necesidades: buscan piso y el trabajo mejor pagado, comen cuando están cansados y se divierten cuando están tristes.',

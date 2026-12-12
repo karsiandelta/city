@@ -68,10 +68,27 @@ const accionesExtra = {
     avisar(r >= 0 ? `Golpe limpio: +${dinero(r)}.` : `🚔 ¡Te han pillado! Multa de ${dinero(-r)} y ${g.carcel} minutos de cárcel.`);
   },
   async explorar(_, d) {
-    await rpc('explorar', { p_lugar: d.id });
     const l = ciudad.lugares.find((x) => x.id === d.id);
-    avisar(`Tu personaje sale hacia ${l ? l.nombre : 'la expedición'}. Volverá en ${l ? l.minutos : '?'} min.`);
+    const m = l ? minutosCon(l.minutos, yo(), (yo().titulos || []).includes('orientacion') ? 0.8 : 1) : '?';
+    await rpc('explorar', { p_lugar: d.id });
+    avisar(`Tu personaje sale hacia ${l ? l.nombre : 'la expedición'}. Volverá en ${m} min.`);
   },
+  async mejorarVehiculo(_, d) {
+    await rpc('mejorar_vehiculo', { p_mejora: d.id });
+    const m = ciudad.mejoras.find((x) => x.id === d.id);
+    avisar(`Montado: ${m ? m.nombre : 'la mejora'}.`);
+  },
+  async comprarArma(_, d) {
+    await rpc('comprar_arma', { p_arma: d.id });
+    const a = ciudad.armas.find((x) => x.id === d.id);
+    avisar(`Comprado: ${a ? a.nombre : 'hecho'}. Ya está en tu arsenal.`);
+  },
+  async equipar(_, d) { await rpc('equipar', { p_arma: d.id }); avisar('Hecho.'); },
+  async premioDiario() {
+    const r = await rpc('premio_diario');
+    avisar(`Premio del día ${r.racha}: +${dinero(r.dinero)} y +20 de energía. ${r.racha % 7 === 0 ? '¡Semana completa!' : 'Vuelve mañana para que suba.'}`);
+  },
+  async cobrarMision(_, d) { const c = await rpc('cobrar_mision', { p_mision: d.id }); avisar(`Misión cumplida: +${dinero(c)}.`); },
   async volver() {
     const b = await rpc('volver');
     const n = (b.hallazgos || []).filter((h) => h.nuevo).length;
@@ -95,9 +112,10 @@ const accionesExtra = {
     avisar('Recompensa publicada. Ahora, a esperar.');
   },
   async viajar(_, d) {
-    await rpc('viajar', { p_destino: d.id });
     const x = ciudad.destinos.find((y) => y.id === d.id);
-    avisar(`Billete comprado: llegas a ${x ? x.nombre : 'tu destino'} en ${x ? x.minutos : '?'} min.`);
+    const m = x ? minutosCon(x.minutos, yo()) : '?';
+    await rpc('viajar', { p_destino: d.id });
+    avisar(`Billete comprado: llegas a ${x ? x.nombre : 'tu destino'} en ${m} min.`);
   },
   async comprarMercancia(form) {
     await rpc('comprar_mercancia', { p_id: form.dataset.clave, p_cantidad: entero(form.cantidad.value) });
@@ -189,6 +207,7 @@ function htmlResumen(j, b) {
   }).join('');
 
   return `
+    ${sinV11 ? '' : htmlHoy(j)}
     <div class="rejilla">
       <article class="tarjeta">
         <h3>🏠 Casa</h3>
@@ -220,6 +239,77 @@ function htmlResumen(j, b) {
       <button data-accion="rasca" ${j.dinero < CFG.rasca ? 'disabled' : ''}>Rascar un boleto</button>
     </article>`}
     ${sinV10 ? '' : htmlMedallas(j)}`;
+}
+
+// ---------- Premio diario y misiones ----------
+// El día lo marca el servidor, que va en hora universal
+const diaTexto = (x) => (!x ? '' : x instanceof Date ? x.toISOString() : String(x)).slice(0, 10);
+const hoyTexto = () => new Date().toISOString().slice(0, 10);
+function htmlHoy(j) {
+  const t = j.tareas || {};
+  const vale = diaTexto(t.dia) === hoyTexto();        // el contador de otro día ya no cuenta
+  const cobradas = vale ? (t.cobradas || []) : [];
+  const recogido = diaTexto(j.racha_dia) === hoyTexto();
+  const racha = j.racha || 0;
+  const sigue = recogido ? racha : racha + 1;
+  const dias = [1, 2, 3, 4, 5, 6, 7].map((n) => { const hecho = ((racha - 1) % 7) + 1 >= n && racha > 0;
+    return `<i class="${hecho ? 'hecho' : ''}${n === 7 ? ' gordo' : ''}" title="Día ${n}">${n === 7 ? '★' : n}</i>`; }).join('');
+  const misiones = ciudad.misiones.map((m) => {
+    const llevo = Math.min(m.meta, vale ? (t[m.accion] || 0) : 0);
+    const cobrada = cobradas.includes(m.id);
+    return `<li class="${cobrada ? 'cobrada' : llevo >= m.meta ? 'lista' : ''}">
+      <span class="encargo-icono">${m.icono}</span>
+      <span class="encargo-texto"><strong>${esc(m.nombre)}</strong>
+        <small>${llevo}/${m.meta} · premio ${dinero(m.premio)} y ${m.xp} de experiencia</small>
+        <span class="progreso" role="img" aria-label="${llevo} de ${m.meta}"><i style="width:${Math.round(100 * llevo / m.meta)}%"></i></span></span>
+      ${cobrada ? '<span class="chip">Hecha ✓</span>' : `<button data-accion="cobrarMision" data-id="${m.id}" ${llevo >= m.meta ? '' : 'disabled class="plano"'}>Cobrar</button>`}
+    </li>`; }).join('');
+  const hechas = cobradas.length;
+  return `<section class="tarjeta hoy">
+      <div class="elec-cab"><h3>🎁 Premio diario</h3><span class="chip">Racha: ${racha} ${racha === 1 ? 'día' : 'días'}</span></div>
+      <div class="racha">${dias}</div>
+      <p class="nota">Entra cada día: el premio sube hasta el séptimo día seguido, que trae paga extra. Si faltas un día, la racha vuelve a empezar.</p>
+      <button data-accion="premioDiario" ${recogido ? 'disabled' : ''}>${recogido ? 'Recogido: vuelve mañana' : `Recoger el premio de hoy (día ${sigue})`}</button>
+    </section>
+    <h3 class="titulo-seccion">🎯 Misiones de hoy <small>${hechas}/${ciudad.misiones.length}</small></h3>
+    <ul class="encargos tarjeta misiones">${misiones}</ul>`;
+}
+
+// ---------- Vehículo: rapidez y taller ----------
+const mejorasDe = (j) => (sinV11 ? [] : ciudad.mejoras.filter((m) => (j.tuning || []).includes(m.id)));
+const VEL_VEHICULO = { bici: 0.9, patinete: 0.85, coche: 0.7 };
+function rapidez(j) {
+  const v = (j.aspecto || {}).vehiculo;
+  if (sinV11 || !v) return 1;
+  return Math.max(0.4, (VEL_VEHICULO[v] || 0.9) - mejorasDe(j).reduce((s, m) => s + Number(m.rapidez), 0));
+}
+function minutosCon(base, j, extra = 1) {
+  const m = base * rapidez(j) * extra;
+  return m >= 10 ? Math.round(m) : Math.round(m * 10) / 10;
+}
+const huecosMaleta = (j) => 6 + ((j.titulos || []).includes('idiomas') ? 3 : 0)
+  + ((j.aspecto || {}).vehiculo ? mejorasDe(j).reduce((s, m) => s + m.maleta, 0) : 0);
+const armaDe = (j, tipo) => (sinV11 ? null : ciudad.armas.find((a) => a.id === (tipo === 'arma' ? j.arma : j.armadura)) || null);
+const bonoAtaque = (j) => (armaDe(j, 'arma') || { bono: 0 }).bono;
+const bonoDefensa = (j) => Math.min(50, (armaDe(j, 'armadura') || { bono: 0 }).bono
+  + ((j.aspecto || {}).vehiculo ? mejorasDe(j).reduce((s, m) => s + m.defensa, 0) : 0));
+
+function htmlTaller(j, misVehiculos) {
+  const a = j.aspecto || {};
+  const ahorro = Math.round((1 - rapidez(j)) * 100);
+  return `<h3 class="titulo-seccion">🔧 Taller de mejoras</h3>
+    <p class="nota">${a.vehiculo ? `Con tu ${esc(articuloPorId(a.vehiculo).nombre.toLowerCase())} los viajes y las expediciones duran un <strong>${ahorro} % menos</strong>.`
+      : misVehiculos.length ? 'Vas a pie: súbete a un vehículo para que cuente (bicicleta −10 %, patinete −15 %, coche −30 % de tiempo).'
+      : 'Con vehículo, los viajes y las expediciones duran menos: bicicleta −10 %, patinete −15 %, coche −30 %.'}
+      Las mejoras se compran una vez y sirven para cualquier vehículo que lleves.</p>
+    <ul class="encargos tarjeta">${ciudad.mejoras.map((m) => {
+      const puesta = (j.tuning || []).includes(m.id);
+      const pide = puesta ? '' : !misVehiculos.length ? 'Sin vehículo' : nivel(j) < m.nivel ? `Nivel ${m.nivel}` : j.dinero < m.precio ? 'Sin dinero' : '';
+      return `<li class="${puesta ? 'cobrada' : ''}">
+        <span class="encargo-icono">${m.icono}</span>
+        <span class="encargo-texto"><strong>${esc(m.nombre)}</strong><small>${esc(m.detalle)}</small></span>
+        ${puesta ? '<span class="chip">Montado ✓</span>' : `<button data-accion="mejorarVehiculo" data-id="${m.id}" class="plano" ${pide ? 'disabled' : ''}>${pide || dinero(m.precio)}</button>`}
+      </li>`; }).join('')}</ul>`;
 }
 
 // ---------- Avatar y casa ----------
@@ -302,8 +392,9 @@ function htmlAvatar(j) {
       </div>
       <h4>Color</h4>${colores('vehiculo_color', Pixel.PALETAS.ropa, 'Color del vehículo')}`
       : `<p>Todavía no tienes vehículo.</p>
-        <p class="nota">Móntalo tú en la nave de montaje (pestaña Industria) o cómpralo en la pestaña Tiendas: bicicleta, patinete o coche. Con vehículo, los repartos pagan más.</p>`}
+        <p class="nota">Móntalo tú en la nave de montaje (pestaña Industria) o cómpralo en la pestaña Tiendas: bicicleta, patinete o coche. Con vehículo, los repartos pagan más y los viajes duran menos.</p>`}
     </div>
+    ${sinV11 ? '' : htmlTaller(j, misVehiculos)}
 
     <h3 class="titulo-seccion">🏡 Tu casa por fuera</h3>
     <div class="tarjeta ajustes">
@@ -369,7 +460,7 @@ function htmlExplorar(j) {
     return `<article class="tarjeta lugar${nivel(j) < l.nivel ? ' cerrado' : ''}">
       <div class="lugar-cab"><span class="exp-icono">${l.icono}</span>
         <div><h3>${esc(l.nombre)}</h3><p class="nota">${esc(l.detalle)}</p></div></div>
-      <p class="lugar-datos"><span>⏱ ${l.minutos} min</span><span>⚡ ${l.energia}</span><span>¤ ${l.min_oro}–${l.max_oro}</span><span>Nv ${l.nivel}</span></p>
+      <p class="lugar-datos"><span>⏱ ${minutosCon(l.minutos, j, (j.titulos || []).includes('orientacion') ? 0.8 : 1)} min</span><span>⚡ ${l.energia}</span><span>¤ ${l.min_oro}–${l.max_oro}</span><span>Nv ${l.nivel}</span></p>
       <p class="nota">Descubierto: ${vistos}/${cosas.length} objetos${unica ? ` · Pieza única: ${dueno ? (dueno.jugador === j.id ? '<strong>la tienes tú</strong>' : `la tiene ${esc(duenoNombre || 'otro vecino')}`) : 'sin encontrar'}` : ''}</p>
       <button data-accion="explorar" data-id="${l.id}" ${fuera || falta || preso ? 'disabled' : ''}>${fuera ? 'Ya hay una expedición' : preso ? 'En la cárcel' : falta || 'Explorar'}</button>
     </article>`;
@@ -476,7 +567,10 @@ function htmlCombate(j, b) {
     <section class="tarjeta marcador"><div class="datos-fila">
       <div><dt>Victorias</dt><dd>${j.victorias || 0}</dd></div><div><dt>Derrotas</dt><dd>${j.derrotas || 0}</dd></div>
       <div><dt>Poder total</dt><dd>${poder(j)}</dd></div><div><dt>Vida en pelea</dt><dd>${100 + 10 * nivel(j)}</dd></div>
-      <div><dt>Precio por tu cabeza</dt><dd>${dinero(precio(j.id))}</dd></div></div>
+      <div><dt>Precio por tu cabeza</dt><dd>${dinero(precio(j.id))}</dd></div>
+      ${sinV11 ? '' : `<div><dt>Arma</dt><dd>${armaDe(j, 'arma') ? `${armaDe(j, 'arma').icono} +${bonoAtaque(j)} %` : '—'}</dd></div>
+      <div><dt>Protección</dt><dd>${bonoDefensa(j) ? `−${bonoDefensa(j)} %` : '—'}</dd></div>`}</div>
+      ${sinV11 || armaDe(j, 'arma') ? '' : '<p class="nota">Vas con las manos vacías: en «Bajos fondos» hay un mercado negro con armas y protecciones.</p>'}
       ${minutosEscudo(j) ? `<p class="nota">🛡 Te han atacado hace poco: nadie puede volver a hacerlo en ${minutosEscudo(j)} min.</p>` : ''}
     </section>
     ${u ? `<section class="tarjeta botin"><h3>Última pelea: ${u.gana === true ? 'victoria' : u.gana === false ? 'derrota' : 'tablas'} contra ${esc(u.rival)}</h3>
@@ -515,7 +609,7 @@ function htmlDeViaje(j) {
 }
 
 function htmlViajar(j) {
-  const cabe = (j.titulos || []).includes('idiomas') ? 9 : 6;
+  const cabe = huecosMaleta(j);
   const maleta = ciudad.maleta.filter((x) => x.jugador === j.id);
   const llevo = maleta.reduce((s, x) => s + x.cantidad, 0);
   const merc = (id) => ciudad.mercancias.find((m) => m.id === id);
@@ -539,7 +633,7 @@ function htmlViajar(j) {
         <label>Cantidad <input name="cantidad" type="number" min="1" max="${Math.max(1, cabe - llevo)}" value="${Math.max(1, Math.min(cabe - llevo, Math.floor(j.dinero / m.compra)))}" required></label>
         <button ${llevo >= cabe || j.dinero < m.compra ? 'disabled' : ''}>Comprar</button>
       </form></article>`).join('')}</div>
-    <p><button data-accion="regresar">Volver a la ciudad (${d.minutos} min)</button></p>`;
+    <p><button data-accion="regresar">Volver a la ciudad (${minutosCon(d.minutos, j)} min)</button></p>`;
 
   const estado = !d ? '' : `<section class="tarjeta expedicion ${alli ? 'lista' : ''}">
       <span class="exp-icono">${d.icono}</span>
@@ -553,7 +647,7 @@ function htmlViajar(j) {
       const ms = ciudad.mercancias.filter((m) => m.destino === x.id);
       return `<article class="tarjeta lugar${nivel(j) < x.nivel ? ' cerrado' : ''}">
         <div class="lugar-cab"><span class="exp-icono">${x.icono}</span><div><h3>${esc(x.nombre)}</h3><p class="nota">${esc(x.detalle)}</p></div></div>
-        <p class="lugar-datos"><span>⏱ ${x.minutos} min por trayecto</span><span>Billete ${dinero(x.billete)}</span><span>Nv ${x.nivel}</span></p>
+        <p class="lugar-datos"><span>⏱ ${minutosCon(x.minutos, j)} min por trayecto${rapidez(j) < 1 ? ` <s>${x.minutos}</s>` : ''}</span><span>Billete ${dinero(x.billete)}</span><span>Nv ${x.nivel}</span></p>
         <p class="nota">${ms.map((m) => `${m.icono} ${esc(m.nombre)}: ${dinero(m.compra)} → ${dinero(m.venta)}`).join(' · ')}</p>
         <button data-accion="viajar" data-id="${x.id}" ${falta ? 'disabled' : ''}>${falta || 'Comprar billete'}</button>
       </article>`; }).join('')}</div>`;
@@ -779,6 +873,29 @@ function htmlCrimen(j, b) {
   const fama = j.fama || 0;
   const energia = energiaAhora(j);
   const min = minutosCarcel(j);
+  const veh = (j.aspecto || {}).vehiculo;
+  const ayudaArma = sinV11 ? 0 : Math.min(12, Math.round(bonoAtaque(j) / 4));
+  const ayudaHuida = sinV11 || !veh ? 0 : veh === 'coche' ? 6 : 3;
+  const ayuda = ayudaArma + ayudaHuida;
+  const mias = sinV11 ? [] : ciudad.arsenal.filter((x) => x.jugador === j.id).map((x) => x.arma);
+  const filaArma = (a) => {
+    const tengoEsa = mias.includes(a.id);
+    const puesta = j.arma === a.id || j.armadura === a.id;
+    const pide = nv < a.nivel ? `Nivel ${a.nivel}` : fama < a.fama ? `Fama ${a.fama}` : j.dinero < a.precio ? 'Sin dinero' : '';
+    return `<li class="${!tengoEsa && (nv < a.nivel || fama < a.fama) ? 'cerrado' : ''}">
+      <span class="encargo-icono">${a.icono}</span>
+      <span class="encargo-texto"><strong>${esc(a.nombre)}</strong>
+        <small>${a.tipo === 'arma' ? `+${a.bono} % de daño en peleas · +${Math.min(12, Math.round(a.bono / 4))} puntos de éxito en golpes` : `−${a.bono} % de daño recibido`}</small>
+        ${tengoEsa ? '' : `<small>${dinero(a.precio)} · nivel ${a.nivel}${a.fama ? ` · fama ${a.fama}` : ''}</small>`}</span>
+      ${tengoEsa ? `<button data-accion="equipar" data-id="${a.id}" class="${puesta ? '' : 'plano'}">${puesta ? 'Puesta ✓' : 'Equipar'}</button>`
+        : `<button data-accion="comprarArma" data-id="${a.id}" class="plano" ${pide ? 'disabled' : ''}>${pide || 'Comprar'}</button>`}
+    </li>`;
+  };
+  const mercadoNegro = sinV11 ? '' : `
+    <h3 class="titulo-seccion">🧨 Mercado negro</h3>
+    <p class="nota">Un arma hace más daño en las peleas y vuelve más fáciles los golpes${ayuda ? ` (ahora mismo llevas <strong>+${ayuda} puntos</strong> de éxito${ayudaHuida ? `, ${ayudaHuida} de ellos por huir en vehículo` : ''})` : ''}. Una protección te quita daño. Solo llevas un arma y una protección a la vez; lo que compras es tuyo para siempre.</p>
+    <ul class="encargos tarjeta golpes">${ciudad.armas.filter((a) => a.tipo === 'arma').map(filaArma).join('')}</ul>
+    <ul class="encargos tarjeta golpes">${ciudad.armas.filter((a) => a.tipo === 'armadura').map(filaArma).join('')}</ul>`;
   return `
     <section class="tarjeta bajos">
       <h3>🕶 Tu expediente</h3>
@@ -794,7 +911,7 @@ function htmlCrimen(j, b) {
     <h3 class="titulo-seccion">Golpes</h3>
     <ul class="encargos tarjeta golpes">
       ${Object.entries(GOLPES).map(([tipo, g]) => {
-        const exito = Math.max(15, Math.round(g.exito - fama / 4));
+        const exito = Math.min(90, Math.max(15, Math.round(g.exito - fama / 4)) + ayuda);
         const pide = nv < g.nivel ? `Nivel ${g.nivel}` : fama < g.fama ? `Fama ${g.fama}` : '';
         return `<li class="${pide ? 'cerrado' : ''}">
           <span class="encargo-icono">${g.icono}</span>
@@ -804,7 +921,8 @@ function htmlCrimen(j, b) {
           <button data-accion="delinquir" data-tipo="${tipo}" class="peligro-boton" ${pide || min > 0 || energia < g.energia ? 'disabled' : ''}>${pide || 'Dar el golpe'}</button>
         </li>`;
       }).join('')}
-    </ul>`;
+    </ul>
+    ${mercadoNegro}`;
 }
 
 // ---------- Banco ----------
@@ -889,10 +1007,15 @@ function htmlCarcel(j) {
 // La calle del barrio: cada vecino delante de su casa
 function htmlCalle(gente, b) {
   if (!gente.length) return '<p class="nota">Este barrio aún no tiene vecinos.</p>';
-  return `<ul class="calle">${gente.map((x) => `<li>
+  // En un barrio muy poblado solo se dibuja a los 36 de más nivel (y a ti)
+  const j = yo();
+  const visibles = gente.slice(0, 36);
+  if (j && gente.some((x) => x.id === j.id) && !visibles.some((x) => x.id === j.id)) visibles.push(j);
+  return `<ul class="calle">${visibles.map((x) => `<li>
     ${Pixel.escena(x)}
     <span><strong>${b.alcalde === x.id ? '🏛 ' : ''}${esc(x.nombre)}</strong> · Nv ${nivel(x)}${x.fama >= 30 ? ' · 🕶' : ''}</span>
-  </li>`).join('')}</ul>`;
+  </li>`).join('')}</ul>
+  ${gente.length > visibles.length ? `<p class="nota">…y ${gente.length - visibles.length} vecinos más.</p>` : ''}`;
 }
 
 // Artículos de industria que vende la tienda de un jugador

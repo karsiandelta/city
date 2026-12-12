@@ -91,6 +91,7 @@ let usuario = null;                              // cuenta con sesión iniciada 
 // pagina: mapa | barrio | vida | tiendas | mercado | ranking
 let vista = { pagina: 'mapa', barrio: null, seccion: 'lugares' };
 let errorCarga = null;
+let sinV11 = false;                              // faltan mejoras del vehículo, armas, premio diario y misiones (versión 11)
 let sinV10 = false;                              // faltan viajes, bandas, estudios, bolsa y medallas (versión 10)
 let sinV9 = false;                               // falta el combate (versión 9)
 let sinV8 = false;                               // falta la exploración (versión 8)
@@ -245,6 +246,10 @@ async function cargar() {
   sinV10 = v10.some((r) => r.error);
   const extra = {};
   T10.forEach((t, i) => { extra[t] = sinV10 ? [] : v10[i].data; });
+  const T11 = ['mejoras', 'armas', 'arsenal', 'misiones'];
+  const v11 = await Promise.all(T11.map((t) => (t === 'arsenal' ? sb.from(t).select('*') : sb.from(t).select('*').order('orden'))));
+  sinV11 = v11.some((r) => r.error);
+  T11.forEach((t, i) => { extra[t] = sinV11 ? [] : v11[i].data; });
   ciudad = { ...extra, combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
@@ -684,7 +689,7 @@ function htmlEmpleo(e, b, esMio) {
     <p class="empleo-puesto">💼 <strong>${esc(e.puesto)}</strong>
       <span>${esMio ? `${dinero(salarioEstimado(e, j, b))} por turno` : `${dinero(e.salario)} base`}</span></p>
     <p class="nota">${empleados.length}/${e.plazas} plazas${pide > 1 ? ` · pide nivel ${pide}` : ''}${produce ? ` · ${produce}` : ''}</p>
-    ${empleados.length ? `<p class="nota">Plantilla: ${empleados.map((x) => esc(x.nombre)).join(', ')}</p>` : ''}
+    ${empleados.length ? `<p class="nota">Plantilla: ${empleados.slice(0, 8).map((x) => esc(x.nombre)).join(', ')}${empleados.length > 8 ? ` y ${empleados.length - 8} más` : ''}</p>` : ''}
     ${esMio ? (trabajoAqui
       ? `<div class="fila"><button data-accion="trabajar">Trabajar un turno (−${CFG.energiaPorTurno} ⚡)</button>
          <button data-accion="dimitir" class="plano">Dimitir</button></div>`
@@ -703,7 +708,7 @@ function htmlEdificio(e, b, esMio) {
     const vivoAqui = esMio && j.casa === e.id;
     cuerpo = `
       <p>Alquiler: <strong>${dinero(e.alquiler)}</strong> al día · ${inquilinos.length}/${e.capacidad} pisos</p>
-      <p class="nota">${inquilinos.length ? `Viven aquí: ${inquilinos.map((x) => esc(x.nombre)).join(', ')}` : 'Aún no vive nadie.'}</p>
+      <p class="nota">${inquilinos.length ? `Viven aquí: ${inquilinos.slice(0, 8).map((x) => esc(x.nombre)).join(', ')}${inquilinos.length > 8 ? ` y ${inquilinos.length - 8} más` : ''}` : 'Aún no vive nadie.'}</p>
       ${esMio ? (vivoAqui
         ? '<button data-accion="dejarCasa" class="plano">Dejar el piso</button>'
         : `<button data-accion="alquilar" data-id="${e.id}">Alquilar piso</button>`) : ''}`;

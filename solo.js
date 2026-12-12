@@ -10,7 +10,7 @@ const Solo = (() => {
   const CLAVE = 'ciudad-modo';
   const BASE = 'idb://ciudad-solo';
   const YO = '00000000-0000-4000-8000-000000000001';
-  const botId = (n) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
+  const botId = (n) => `00000000-0000-4000-8000-${String(100 + n).padStart(12, '0')}`;
 
   const NOMBRES = ['Lucía', 'Mateo', 'Carmen', 'Hugo', 'Paula', 'Íker', 'Noa', 'Dani', 'Valeria', 'Bruno', 'Elena',
     'Marcos', 'Sara', 'Leo', 'Aitana', 'Óscar', 'Irene', 'Rubén', 'Alba', 'Tomás', 'Nerea', 'Gael', 'Lola', 'Adrián',
@@ -123,10 +123,14 @@ const Solo = (() => {
   // te contestan. La ciudad empieza con sus alcaldes y unos pocos vecinos, y
   // va llegando gente nueva con el tiempo, también mientras no juegas.
   const FUNDADORES = 14;                 // 11 alcaldes y 3 vecinos en tu barrio
-  const MAXIMO = NOMBRES.length;         // 72 vecinos como mucho
+  const MAXIMO = 1000;                   // vecinos simulados como mucho
   const PRIMEROS = 26;                   // hasta aquí llega uno cada 4 minutos...
   const CADA_LLEGADA = 4 * 60 * 1000;
-  const CADA_LLEGADA_LENTA = 12 * 60 * 1000;   // ...y después, uno cada 12, mientras haya pisos libres
+  const CADA_LLEGADA_LENTA = 2 * 60 * 1000;    // ...y después, uno cada 2, mientras haya pisos libres
+  // Los 72 primeros se llaman por su nombre; después, nombre e inicial: «Lucía B.»
+  const INICIALES = 'BCDFGLMNPRSTVZAEHJ';
+  const nombreVecino = (i) => (i < NOMBRES.length ? NOMBRES[i]
+    : `${NOMBRES[i % NOMBRES.length]} ${INICIALES[(Math.floor(i / NOMBRES.length) - 1) % INICIALES.length]}.`);
 
   async function objetivo() {
     let inicio = await estado('inicio');
@@ -158,14 +162,17 @@ const Solo = (() => {
     const hay = (await uno(`select count(*)::int as n from public.jugadores where id <> $1`, [YO])).n;
     if (hay >= await objetivo()) return false;
     const id = botId(hay + 1);
-    const nombre = NOMBRES[hay].toLowerCase() === yo.nombre.toLowerCase() ? `${NOMBRES[hay]} II` : NOMBRES[hay];
+    const nombre = nombreVecino(hay).toLowerCase() === yo.nombre.toLowerCase() ? `${nombreVecino(hay)} II`.slice(0, 16) : nombreVecino(hay);
     await db.query(`insert into auth.users values ($1) on conflict do nothing`, [id]);
     const libre = await uno(`select 1 as x from public.barrios where alcalde is null limit 1`);
-    let barrio = libre ? null : (hay < FUNDADORES || Math.random() < 0.4 ? yo.barrio : azar(12));
+    let barrio = libre ? null : (hay < FUNDADORES || Math.random() < (hay < PRIMEROS ? 0.4 : 0.1) ? yo.barrio : azar(12));
     if (hay >= PRIMEROS) {
       // La ciudad ya es grande: solo viene gente nueva donde queda algún piso libre
-      const conSitio = await todos(`select e.barrio from public.edificios e where e.tipo = 'vivienda'
+      const sitio = () => todos(`select e.barrio from public.edificios e where e.tipo = 'vivienda'
         group by e.barrio having sum(e.capacidad) > (select count(*) from public.jugadores x where x.barrio = e.barrio and x.casa is not null)`);
+      let conSitio = await sitio();
+      // Si casi no quedan pisos, los alcaldes vecinos levantan otro bloque antes de que llegue más gente
+      if (conSitio.length < 3 && await ampliar()) conSitio = await sitio();
       if (!conSitio.length) return false;
       if (!conSitio.some((b) => b.barrio === barrio)) barrio = elige(conSitio).barrio;
     }
@@ -180,6 +187,21 @@ const Solo = (() => {
         `Recién llegado a ${j.barrio_nombre}. ¿Algún consejo para encontrar trabajo?`, '¡Buenas! Acabo de llegar con las maletas. Encantado.']));
     }
     return true;
+  }
+  // Los alcaldes simulados de los barrios llenos construyen otro bloque (si les quedan solares y fondos)
+  async function ampliar() {
+    const llenos = await todos(`select b.id, b.alcalde, b.fondos, b.materiales from public.barrios b
+      where b.alcalde is not null and b.alcalde <> $1
+        and (select count(*) from public.edificios e where e.barrio = b.id and e.tipo = 'vivienda') < $2
+        and (select coalesce(sum(e.capacidad), 0) from public.edificios e where e.barrio = b.id and e.tipo = 'vivienda')
+            - (select count(*) from public.jugadores x where x.barrio = b.id and x.casa is not null) < 3`, [YO, ZONAS.residencial.solares]);
+    let hecho = false;
+    for (const b of llenos) {
+      const t = TIPOS.vivienda;
+      if (b.materiales < t.mat) await intenta(b.alcalde, 'comerciar', { p_recurso: 'materiales', p_cantidad: t.mat - b.materiales + 2 });
+      if (await intenta(b.alcalde, 'construir', { p_tipo: 'vivienda' })) hecho = true;
+    }
+    return hecho;
   }
   let poblando = false;
   async function poblar() {
@@ -517,8 +539,25 @@ const Solo = (() => {
     const flojo = ['fuerza', 'defensa', 'velocidad', 'destreza'].sort((a, b) => j[a] - j[b])[Math.random() < 0.6 ? 0 : azar(4)];
     return intenta(id, 'entrenar', { p_atributo: flojo });
   }
+  // De vez en cuando un vecino con ahorros se compra un arma, una protección o una mejora para su vehículo
+  async function equiparse(id, j) {
+    if (j.nivel < 3 || j.dinero < 400) return false;
+    if (Math.random() < 0.5) {
+      const a = await uno(`select a.id from public.armas a where a.nivel <= $2 and a.fama <= $3 and a.precio <= $4
+          and not exists (select 1 from public.arsenal s where s.jugador = $1 and s.arma = a.id) order by a.bono desc limit 1`,
+        [id, j.nivel, j.fama || 0, Math.floor(j.dinero * 0.5)]);
+      return !!a && intenta(id, 'comprar_arma', { p_arma: a.id });
+    }
+    const m = await uno(`select m.id from public.mejoras m where m.nivel <= $2 and m.precio <= $3
+        and m.id <> all ((select tuning from public.jugadores where id = $1)::text[])
+        and exists (select 1 from public.inventario i where i.jugador = $1 and i.articulo in ('bici', 'patinete', 'coche'))
+      order by m.precio limit 1`, [id, j.nivel, Math.floor(j.dinero * 0.5)]);
+    return !!m && intenta(id, 'mejorar_vehiculo', { p_mejora: m.id });
+  }
+
   async function pelea(id, j) {
     if (j.nivel < 3 || j.energia < 40) return false;
+    if (Math.random() < 0.15 && await equiparse(id, j)) return true;
     const rivales = await todos(`select x.id, x.nombre, x.dinero, x.fuerza, x.defensa, x.velocidad, x.destreza,
         coalesce((select sum(cantidad) from public.recompensas r where r.objetivo = x.id), 0)::int as precio
       from public.jugadores x
@@ -776,7 +815,7 @@ const Solo = (() => {
   async function ronda(n, op) {
     // Con más vecinos, más gente se mueve en cada ronda (para que nadie se quede parado)
     const total = await enCola(() => uno(`select count(*)::int as n from public.jugadores where id <> $1`, [YO]));
-    const cuantos = Math.max(n, Math.min(7, Math.ceil(total.n / 9)));
+    const cuantos = Math.max(n, Math.min(12, Math.ceil(total.n / 9)));
     const bots = await enCola(() => todos(`select id from public.jugadores where id <> $1 order by random() limit $2`, [YO, cuantos]));
     for (const b of bots) { await cederPaso(); await enCola(() => vivir(b.id, op)); }
   }
@@ -794,11 +833,19 @@ const Solo = (() => {
   }
 
   let enRonda = false;
+  let latidos = 0;
   function latido() {
     if (document.hidden || enRonda) return;
     const fuera = visto ? Date.now() - visto : 0;
     visto = Date.now();
     enCola(() => guarda('visto', visto)).catch(() => {});
+    // De vez en cuando se tiran las noticias, mensajes y peleas más viejos para que la partida no engorde sin fin
+    if (++latidos % 50 === 5) {
+      enCola(() => db.exec(`
+        delete from public.registro where id < (select max(id) from public.registro) - 3000;
+        delete from public.mensajes where id < (select max(id) from public.mensajes) - 1500;
+        delete from public.combates where id < (select max(id) from public.combates) - 3000;`)).catch(() => {});
+    }
     poblar();
     enRonda = true;
     const fin = () => { enRonda = false; visto = Date.now(); alCambiar(); };
@@ -810,6 +857,7 @@ const Solo = (() => {
     if (op && op.recuento) await db.exec(`update public.barrios set eleccion_fin = now()`);   // para probar las elecciones
     if (op && op.prueba) await db.exec(op.prueba);   // preparar situaciones en las pruebas automáticas
     if (op && op.regreso) await db.exec(`update public.jugadores set explora_fin = now() where explora_fin is not null`);   // y las expediciones
+    for (let i = 0; op && i < (op.llegan || 0); i++) if (!(await enCola(llegaVecino))) break;   // y la llegada de vecinos
     for (let i = 0; i < n; i++) await ronda(3, op);
     alCambiar();
     return raros.slice();
