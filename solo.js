@@ -547,6 +547,12 @@ const Solo = (() => {
     if (of) return intenta(id, 'responder_prestamo', { p_id: of.id, p_acepta: of.devolver <= of.cantidad * 1.25 && Math.random() < 0.8 });
     const debo = await uno(`select id, devolver from public.prestamos where a = $1 and estado in ('activo', 'moroso') limit 1`, [id]);
     if (debo && j.dinero >= debo.devolver) return intenta(id, 'devolver_prestamo', { p_id: debo.id });
+    // Los veteranos se ofrecen de padrinos a algún novato
+    if (j.nivel >= 6 && Math.random() < 0.15) {
+      const nov = await uno(`select nombre from public.jugadores x where x.id <> $1 and x.padrino is null and privado.nivel(x.xp) < 4
+        and not exists (select 1 from public.propuestas p where p.a = x.id and p.tipo = 'padrino') order by random() limit 1`, [id]);
+      if (nov && await intenta(id, 'proponer', { p_nombre: nov.nombre, p_tipo: 'padrino' })) return true;
+    }
     if (j.banda && j.nivel >= 4 && j.oficio !== 'policia') {
       const plan = await uno(`select tipo, jefe, equipo from public.planes where banda = $1`, [j.banda]);
       if (plan) {
@@ -568,7 +574,14 @@ const Solo = (() => {
   }
 
   // Oficio y propiedades: cobra rentas, compra algún inmueble, elige oficio a nivel 5 y lo ejerce
+  const NOMBRES_MASCOTA = ['Luna', 'Coco', 'Toby', 'Nala', 'Rayo', 'Canela', 'Trufa', 'Chispa', 'Lola', 'Pipo', 'Mora', 'Bruno'];
   async function carrera(id, j) {
+    // Mascota: la cuida cada día y, si le sobra el dinero, adopta una
+    if (j.animal && j.dinero >= 40 && await uno(`select 1 as x from public.jugadores where id = $1 and animal_dia is distinct from current_date`, [id])) return intenta(id, 'cuidar_mascota');
+    if (!j.animal && j.dinero > 1200 && Math.random() < 0.3) {
+      const a = await uno(`select id from public.animales where precio <= $1 order by random() limit 1`, [Math.floor(j.dinero * 0.4)]);
+      if (a && await intenta(id, 'adoptar', { p_animal: a.id, p_nombre: elige(NOMBRES_MASCOTA) })) return true;
+    }
     if (await uno(`select 1 as x from public.propiedades where jugador = $1 and recogido < now() - interval '1 hour' limit 1`, [id])) return intenta(id, 'recoger_rentas');
     if (j.nivel >= 5 && !j.oficio && Math.random() < 0.6) {
       const o = j.caracter === 'pillo' || j.fama >= 10 ? elige(['comerciante', 'mecanico']) : elige(['comerciante', 'mecanico', 'medico', 'policia']);
@@ -654,8 +667,10 @@ const Solo = (() => {
   const BANDAS = ['Los del Muelle', 'La Vieja Guardia', 'Hermanos de la Ribera', 'Los Tranquilos', 'Sombras del Faro', 'La Cuadrilla'];
   async function bandas(id, j) {
     if (!j.banda) {
+      // Las bandas con cartel de reclutamiento se ven las primeras
       const k = await uno(`select b.id, b.nombre from public.bandas b
-        where (select count(*) from public.jugadores x where x.banda = b.id) < least(8, (select plazas from public.sedes s where s.id = b.sede)) order by random() limit 1`);
+        where (select count(*) from public.jugadores x where x.banda = b.id) < least(8, (select plazas from public.sedes s where s.id = b.sede))
+        order by exists (select 1 from public.carteles c where c.banda = b.id and c.hasta > now()) desc, random() limit 1`);
       const total = await uno(`select count(*)::int as n from public.bandas`);
       if (j.nivel >= 4 && j.dinero > 1600 && total.n < 4 && (j.caracter === 'pillo' || Math.random() < 0.2)) {
         const libre = BANDAS.find((n) => true) && baraja(BANDAS)[0];
@@ -672,6 +687,12 @@ const Solo = (() => {
       if (Math.random() < 0.5) await intenta(id, 'decir_banda', { p_texto: elige(['Buenas. ¿Qué se cuece hoy?', 'Paso un rato por aquí y sigo con lo mío.', '¿Alguien entrena luego? Me apunto.',
         'He visto a los de la otra banda rondando. Ojo.', 'Si hace falta aportar a los fondos, avisad.', '¿Cuándo es la próxima guerra? Tengo ganas.', 'Aquí se está mejor que en casa.']) });
       return true;
+    }
+    // Si falta gente y hay fondos, el jefe pone un cartel de reclutamiento
+    if (mia.jefe_yo && mia.somos < Math.min(8, mia.plazas) && mia.fondos >= 400 && Math.random() < 0.4
+        && !(await uno(`select 1 as x from public.carteles where banda = $1 and hasta > now()`, [mia.id]))) {
+      if (await intenta(id, 'anunciar_banda', { p_texto: elige(['Buscamos gente activa para golpes y guerras. Se reparte bien.', 'Hay sitio en la sede: quien quiera compañía y respeto, que entre.',
+        'Se busca gente de palabra. Aquí nos cubrimos las espaldas.', 'Banda seria busca vecinos con ganas. Nivel 3 y poco miedo.']) })) return true;
     }
     // Si la sede se queda pequeña y hay fondos, el jefe muda la banda a una mayor
     if (mia.jefe_yo && mia.somos >= mia.plazas - 1) {

@@ -673,3 +673,7 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; mi
 .monedero.sube { animation: brinco .5s ease-out; color: var(--olivo); }
 .monedero.baja { animation: brinco .5s ease-out; color: var(--geranio); }
 @media (prefers-reduced-motion: reduce) { #aviso.salta, .monedero.sube, .monedero.baja { animation: none; } }
+
+/* Versión 16: mascotas, carteles de reclutamiento */
+.cartel q { display: block; margin: 6px 0 4px; padding: 8px 10px; border-left: 3px solid var(--albero); background: var(--hundido); border-radius: 4px; font-style: italic; quotes: '«' '»'; }
+.mascota-ficha { margin: 10px 0 0; padding: 8px 10px; background: var(--hundido); border-radius: 8px; }

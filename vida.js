@@ -111,13 +111,32 @@ const accionesExtra = {
   async responderPrestamo(_, d) { await rpc('responder_prestamo', { p_id: Number(d.id), p_acepta: d.si === '1' }); avisar(d.si === '1' ? 'Préstamo aceptado: ya tienes el dinero.' : 'Oferta retirada.'); },
   async devolverPrestamo(_, d) { const v = await rpc('devolver_prestamo', { p_id: Number(d.id) }); avisar(`Has devuelto ${dinero(v)}.`); },
   async regalar(form) { await rpc('pagar', { p_nombre: form.nombre.value, p_cantidad: entero(form.cantidad.value) }); avisar(`Enviado: ${dinero(entero(form.cantidad.value))} para ${form.nombre.value}.`); },
+  async adoptar(form) {
+    await rpc('adoptar', { p_animal: form.animal.value, p_nombre: form.nombre.value }); avisar(`${form.nombre.value.trim()} ya está en casa. Cuídalo cada día para que su ventaja siga activa.`);
+  },
+  async cuidarMascota() { const c = await rpc('cuidar_mascota'); avisar(`Comida, paseo y mimos: +${c} de felicidad.`); },
+  async soltarMascota() {
+    if (!confirm('¿Seguro que quieres despedirte de tu mascota? Perderás su cariño y no se devuelve el dinero.')) throw new Error('Se queda contigo.');
+    await rpc('soltar_mascota'); avisar('Le has encontrado otra familia.');
+  },
+  async anunciarBanda(form) { await rpc('anunciar_banda', { p_texto: form.texto.value }); avisar('Cartel puesto: estará dos días en el tablón de la ciudad.'); },
+  async retirarCartel() { await rpc('retirar_cartel'); avisar('Cartel retirado.'); },
+  async alternarAvisos() {
+    if (avisosActivos()) { try { localStorage.setItem('avisos', 'no'); } catch (e) { /* sin almacenamiento */ } return; }
+    if (typeof Notification === 'undefined') { avisar('Este navegador no permite avisos.'); return; }
+    const permiso = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (permiso !== 'granted') { avisar('Has bloqueado los avisos: actívalos en los permisos del navegador para esta página.'); return; }
+    try { localStorage.setItem('avisos', 'si'); } catch (e) { /* sin almacenamiento */ }
+    avisar('Avisos activados: te llegarán mientras tengas el juego abierto, aunque estés en otra pestaña.');
+  },
   async proponer(_, d) {
+    if (d.tipo === 'padrino') { await rpc('proponer', { p_nombre: d.nombre, p_tipo: 'padrino' }); avisar(`Te has ofrecido como padrino de ${d.nombre}. Ahora, a esperar respuesta.`); return; }
     if (!confirm(d.tipo === 'pareja' ? `¿Pedirle matrimonio a ${d.nombre}? El anillo cuesta ${dinero(500)}.` : `¿Proponerle a ${d.nombre} ser socios? La notaría cuesta ${dinero(300)}.`)) throw new Error('Mejor otro día.');
     await rpc('proponer', { p_nombre: d.nombre, p_tipo: d.tipo }); avisar('Propuesta enviada. Ahora, a esperar respuesta.');
   },
-  async responderPropuesta(_, d) { await rpc('responder_propuesta', { p_nombre: d.nombre, p_tipo: d.tipo, p_acepta: d.si === '1' }); avisar(d.si === '1' ? (d.tipo === 'pareja' ? '💍 ¡Enhorabuena a los dos!' : '🤝 Enhorabuena: ya sois socios.') : 'Propuesta descartada.'); },
+  async responderPropuesta(_, d) { await rpc('responder_propuesta', { p_nombre: d.nombre, p_tipo: d.tipo, p_acepta: d.si === '1' }); avisar(d.si === '1' ? (d.tipo === 'pareja' ? '💍 ¡Enhorabuena a los dos!' : d.tipo === 'padrino' ? '🎓 Ya tienes padrino: +10 % de sueldo hasta el nivel 6.' : '🤝 Enhorabuena: ya sois socios.') : 'Propuesta descartada.'); },
   async romper(_, d) {
-    if (!confirm(d.tipo === 'pareja' ? '¿Seguro que quieres separarte?' : '¿Seguro que quieres disolver la sociedad?')) throw new Error('Todo sigue igual.');
+    if (!confirm(d.tipo === 'pareja' ? '¿Seguro que quieres separarte?' : d.tipo === 'padrino' ? '¿Seguro que quieres dejar a tu padrino? Perderás el 10 % extra de sueldo.' : '¿Seguro que quieres disolver la sociedad?')) throw new Error('Todo sigue igual.');
     await rpc('romper', { p_tipo: d.tipo }); avisar('Hecho.');
   },
   alternarSonido() { try { localStorage.setItem('sonido', sonidoActivo() ? 'no' : 'si'); } catch (e) { /* sin almacenamiento */ } if (sonidoActivo()) sonar('moneda'); },
@@ -306,8 +325,10 @@ function htmlResumen(j, b) {
       <button data-accion="rasca" ${j.dinero < CFG.rasca ? 'disabled' : ''}>Rascar un boleto</button>
     </article>`}
     ${sinV10 ? '' : htmlMedallas(j)}
+    ${sinV16 ? '' : htmlMascota(j)}
     ${sinV15 ? '' : htmlVinculos(j)}
     ${htmlInvitar(j)}
+    <p><button data-accion="alternarAvisos" class="plano">${avisosActivos() ? '🔔 Avisos: activados' : '🔕 Avisos: apagados'}</button></p>
     <p><button data-accion="alternarSonido" class="plano">${sonidoActivo() ? '🔊 Sonido: activado' : '🔇 Sonido: apagado'}</button></p>`;
 }
 
@@ -507,7 +528,9 @@ function htmlVecino() {
       <div><h2>${esc(x.nombre)}</h2>
         <p>Nivel ${nivel(x)} · vecino de ${esc(b.nombre || '')}${b.alcalde === x.id ? ' · 🏛 alcalde' : ''}</p>
         <p class="nota">${x.oficio && OFICIOS[x.oficio] ? `${OFICIOS[x.oficio].icono} ${OFICIOS[x.oficio].nombre} · ` : ''}${banda ? `🤝 ${esc(banda.nombre)} · ` : ''}${x.victorias || 0}V/${x.derrotas || 0}D${x.fama > 0 ? ` · 🕶 ${rangoCriminal(x.fama)}` : ''}${arma ? ` · ${arma.icono}` : ''}</p>
+        ${!sinV16 && x.padrino ? `<p class="nota">🎓 Ahijado de ${esc(nombreDe(x.padrino) || '—')}</p>` : ''}
         ${sinV15 ? '' : `<p class="nota">${x.pareja ? `💍 Pareja de ${esc(nombreDe(x.pareja) || '—')}` : ''}${x.pareja && x.socio ? ' · ' : ''}${x.socio ? `🤝 Socio de ${esc(nombreDe(x.socio) || '—')}` : ''}${ciudad.prestamos.some((p) => p.a === x.id && p.estado === 'moroso') ? ' · 📉 moroso' : ''}</p>`}</div></section>
+    ${mascotaDe(x) ? `<p class="mascota-ficha">${mascotaDe(x).icono} <strong>${esc(x.animal_nombre || '')}</strong>, su ${mascotaDe(x).nombre.toLowerCase()} · ${'❤'.repeat(Math.min(5, 1 + Math.floor((x.animal_carino || 0) / 7)))} ${x.animal_carino || 0} ${x.animal_carino === 1 ? 'día' : 'días'} de cuidados</p>` : ''}
     <h3 class="titulo-seccion">🏆 Vitrina <small>${vitrina.length}</small></h3>
     ${vitrina.length ? `<ul class="piezas">${vitrina.join('')}</ul>` : '<p class="nota vacio">Todavía no tiene nada que enseñar.</p>'}
     ${sinV15 ? '' : htmlTratos(x)}
@@ -609,11 +632,16 @@ function htmlPrestamos(j) {
 function htmlVinculos(j) {
   const recibidas = ciudad.propuestas.filter((p) => p.a === j.id);
   const enviadas = ciudad.propuestas.filter((p) => p.de === j.id);
-  const T = { pareja: { icono: '💍', verbo: 'te pide matrimonio', mio: 'Pareja', efecto: '+5 de energía máxima para los dos' }, socio: { icono: '🤝', verbo: 'te propone ser socios', mio: 'Socio', efecto: '+5 % de sueldo para los dos' } };
+  const T = { pareja: { icono: '💍', verbo: 'te pide matrimonio', mio: 'Pareja', efecto: '+5 de energía máxima para los dos' }, socio: { icono: '🤝', verbo: 'te propone ser socios', mio: 'Socio', efecto: '+5 % de sueldo para los dos' },
+    padrino: { icono: '🎓', verbo: 'se ofrece a ser tu padrino (+10 % de sueldo hasta el nivel 6)', mio: 'Padrino', efecto: '' } };
+  const ahijados = sinV16 ? [] : ciudad.jugadores.filter((x) => x.padrino === j.id);
   const linea = (tipo, id) => `<li class="rival"><div class="rival-quien">${T[tipo].icono} <strong>${T[tipo].mio}:</strong> ${id ? `<button data-accion="verVecino" data-id="${id}" class="enlace-nombre">${esc(nombreDe(id) || '—')}</button>` : 'nadie todavía'} <small>${T[tipo].efecto}</small></div>
     ${id ? `<div class="rival-botones"><button data-accion="romper" data-tipo="${tipo}" class="plano peligro">${tipo === 'pareja' ? 'Separarse' : 'Disolver'}</button></div>` : ''}</li>`;
   return `<h3 class="titulo-seccion">💍 Pareja y socio</h3>
     <ul class="rivales">${linea('pareja', j.pareja)}${linea('socio', j.socio)}
+      ${!sinV16 && j.padrino ? `<li class="rival"><div class="rival-quien">🎓 <strong>Padrino:</strong> <button data-accion="verVecino" data-id="${j.padrino}" class="enlace-nombre">${esc(nombreDe(j.padrino) || '—')}</button> <small>${j.padrino_pagado ? 'ya te graduaste' : '+10 % de sueldo hasta que llegues al nivel 6'}</small></div>
+        ${j.padrino_pagado ? '' : '<div class="rival-botones"><button data-accion="romper" data-tipo="padrino" class="plano peligro">Dejarlo</button></div>'}</li>` : ''}
+      ${ahijados.map((x) => `<li class="rival"><div class="rival-quien">🎓 <strong>Ahijado:</strong> <button data-accion="verVecino" data-id="${x.id}" class="enlace-nombre">${esc(x.nombre)}</button> <small>${x.padrino_pagado ? 'graduado: ya cobraste' : `nivel ${nivel(x)} de 6 · al graduarse cobras ${dinero(400)}`}</small></div></li>`).join('')}
       ${recibidas.map((p) => `<li class="rival"><div class="rival-quien">${T[p.tipo].icono} <strong>${esc(nombreDe(p.de) || '—')}</strong> ${T[p.tipo].verbo}</div>
         <div class="rival-botones"><button data-accion="responderPropuesta" data-nombre="${esc(nombreDe(p.de) || '')}" data-tipo="${p.tipo}" data-si="1">Aceptar</button>
           <button data-accion="responderPropuesta" data-nombre="${esc(nombreDe(p.de) || '')}" data-tipo="${p.tipo}" data-si="0" class="plano">No</button></div></li>`).join('')}
@@ -631,12 +659,87 @@ function htmlTratos(x) {
       <button data-accion="proponer" data-nombre="${n}" data-tipo="pareja" class="plano" ${j.pareja || x.pareja || j.dinero < 500 ? 'disabled' : ''}>💍 Pedir matrimonio <small>${dinero(500)}</small></button>
       <button data-accion="proponer" data-nombre="${n}" data-tipo="socio" class="plano" ${j.socio || x.socio || j.dinero < 300 ? 'disabled' : ''}>🤝 Proponer sociedad <small>${dinero(300)}</small></button>
     </div>
+    ${sinV16 || nivel(j) < 6 || nivel(x) >= 4 || x.padrino ? '' : `<div class="fila"><button data-accion="proponer" data-nombre="${n}" data-tipo="padrino" class="plano" ${ciudad.propuestas.some((p) => p.de === j.id && p.tipo === 'padrino') ? 'disabled' : ''}>🎓 Ofrecerme como padrino <small>gratis</small></button></div>
+      <p class="nota">Tu ahijado cobra un 10 % más hasta el nivel 6 y, cuando llegue, tú cobras ${dinero(400)}.</p>`}
     <form data-form="regalar" class="fila"><input type="hidden" name="nombre" value="${n}">
       <label>Regalarle dinero <input name="cantidad" type="number" min="1" required></label><button class="plano">Enviar</button></form>
     <form data-form="ofrecerPrestamo" class="fila"><input type="hidden" name="nombre" value="${n}">
       <label>Prestarle <input name="cantidad" type="number" min="50" max="20000" value="200" required></label>
       <label>Interés % <input name="interes" type="number" min="0" max="50" value="10" required></label>
       <label>Días <input name="dias" type="number" min="1" max="14" value="3" required></label><button class="plano">Ofrecer</button></form>`;
+}
+
+// ---------- Mascotas de compañía ----------
+const BONO_MASCOTA = { animo: 'cuidarla da el doble de felicidad', guardia: '8 % menos de daño en las peleas', labia: '+4 % de sueldo', brio: '+6 de energía máxima' };
+const mascotaDe = (x) => (sinV16 || !x.animal ? null : ciudad.animales.find((a) => a.id === x.animal) || null);
+const mascotaContenta = (x) => !!(x.animal && x.animal_ts && Date.now() - new Date(x.animal_ts) < 48 * 36e5);
+function htmlMascota(j) {
+  const a = mascotaDe(j);
+  if (!a) {
+    return `<h3 class="titulo-seccion">🐾 Mascota de compañía</h3>
+      <form data-form="adoptar" class="tarjeta columna">
+        <p class="nota">Un animal que vive contigo. Da una ventaja mientras lo cuides (comida y paseo, ${dinero(15)} al día); si pasas dos días sin cuidarlo, la ventaja se apaga hasta que vuelvas.</p>
+        <fieldset class="sedes"><legend>¿A quién adoptas?</legend>
+          ${ciudad.animales.map((x) => `<label class="sede-opcion${j.dinero < x.precio ? ' cara' : ''}">
+            <input type="radio" name="animal" value="${x.id}" ${j.dinero < x.precio ? 'disabled' : ''} required>
+            <span class="exp-icono">${x.icono}</span>
+            <span><strong>${esc(x.nombre)}</strong> <em>${dinero(x.precio)}</em><small>${esc(x.detalle)}</small></span></label>`).join('')}</fieldset>
+        <label>Su nombre <input name="nombre" minlength="2" maxlength="16" required></label>
+        <button ${j.dinero < Math.min(...ciudad.animales.map((x) => x.precio)) ? 'disabled' : ''}>Adoptar</button>
+      </form>`;
+  }
+  const hoy = diaTexto(j.animal_dia) === hoyTexto();
+  const contenta = mascotaContenta(j);
+  return `<h3 class="titulo-seccion">🐾 Mascota de compañía</h3>
+    <section class="tarjeta expedicion${contenta ? ' lista' : ''}"><span class="exp-icono">${a.icono}</span>
+      <div><h3>${esc(j.animal_nombre || a.nombre)} <small>${'❤'.repeat(Math.min(5, 1 + Math.floor((j.animal_carino || 0) / 7)))} ${j.animal_carino || 0} ${j.animal_carino === 1 ? 'día' : 'días'} de cuidados</small></h3>
+        <p class="nota">${contenta ? `Está contento: ${BONO_MASCOTA[a.bono]}.` : `Lleva más de dos días sin cuidados: su ventaja (${BONO_MASCOTA[a.bono]}) está apagada hasta que lo cuides.`}</p>
+        <div class="fila"><button data-accion="cuidarMascota" ${hoy || j.dinero < 15 ? 'disabled' : ''}>${hoy ? 'Ya cuidado hoy' : `Cuidar <small>${dinero(15)}</small>`}</button>
+          <button data-accion="soltarMascota" class="plano peligro">Despedirse</button></div></div></section>`;
+}
+
+// ---------- Carteles de reclutamiento de las bandas ----------
+const cartelesVivos = () => (sinV16 ? [] : ciudad.carteles.filter((c) => new Date(c.hasta) > new Date() && ciudad.bandas.some((k) => k.id === c.banda)));
+function htmlTablon(j) {
+  const vivos = cartelesVivos();
+  if (!vivos.length) return '';
+  return `<h3 class="titulo-seccion">📢 Buscan gente</h3>
+    <ul class="rivales carteles">${vivos.map((c) => {
+      const k = ciudad.bandas.find((z) => z.id === c.banda);
+      const s = ciudad.sedes.find((z) => z.id === k.sede) || { icono: '🤝', plazas: 12 };
+      const n = ciudad.jugadores.filter((x) => x.banda === k.id).length;
+      return `<li class="rival cartel"><div class="rival-quien"><strong>${esc(k.nombre)}</strong> <span class="nota">${s.icono} ${n}/${s.plazas} · respeto ${k.respeto}</span>
+        <q>${esc(c.texto)}</q><small>Firma: ${esc(nombreDe(k.jefe) || 'la banda')} · el cartel dura ${quedan(c.hasta)} más</small></div>
+        <div class="rival-botones"><button data-accion="unirseBanda" data-id="${k.id}" ${nivel(j) < 3 || n >= s.plazas ? 'disabled' : ''}>${nivel(j) < 3 ? 'Nivel 3' : n >= s.plazas ? 'Completa' : 'Unirme'}</button></div></li>`; }).join('')}</ul>`;
+}
+function htmlCartel(j, mia, soyJefe, somos, plazas) {
+  const c = cartelesVivos().find((x) => x.banda === mia.id);
+  if (!soyJefe && !c) return '';
+  return `<h3 class="titulo-seccion">📢 Cartel de reclutamiento</h3>
+    ${c ? `<section class="tarjeta cartel"><q>${esc(c.texto)}</q><p class="nota">En el tablón de la ciudad durante ${quedan(c.hasta)} más. Lo ven todos los vecinos sin banda.</p>
+      ${soyJefe ? '<button data-accion="retirarCartel" class="plano peligro">Quitar el cartel</button>' : ''}</section>` : ''}
+    ${soyJefe ? `<form data-form="anunciarBanda" class="tarjeta columna">
+      <p class="nota">${c ? 'Puedes cambiar el texto: el cartel se renueva otros dos días.' : 'Pon un anuncio para que los vecinos sin banda os vean los primeros y se apunten con un toque.'} Cuesta ${dinero(150)} de los fondos de la banda y dura dos días.${somos >= plazas ? ' Ojo: la sede está llena, nadie podrá entrar hasta que os mudéis.' : ''}</p>
+      <label>Texto del cartel <input name="texto" minlength="10" maxlength="140" required placeholder="Buscamos gente activa para golpes y guerras"></label>
+      <button ${mia.fondos < 150 ? 'disabled' : ''}>${mia.fondos < 150 ? 'Faltan fondos en la banda' : c ? 'Renovar el cartel' : 'Poner el cartel'}</button></form>` : ''}`;
+}
+
+// ---------- Avisos del navegador ----------
+function avisosActivos() { try { return typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem('avisos') === 'si'; } catch (e) { return false; } }
+function notificar(texto) {
+  if (!avisosActivos() || !document.hidden) return;
+  try { new Notification('Ciudad de Barrios', { body: texto, icon: 'portada.png', tag: texto.slice(0, 40) }); } catch (e) { /* el navegador no deja */ }
+}
+// Tras cada recarga en segundo plano: lo nuevo que otros han hecho contigo
+let avisadoHasta = Date.now();
+function revisarAvisos() {
+  const j = yo();
+  const desde = new Date(avisadoHasta); avisadoHasta = Date.now();
+  if (!j || !avisosActivos() || !document.hidden) return;
+  ciudad.combates.filter((c) => c.defensor === j.id && new Date(c.creado) > desde).slice(0, 2).forEach((c) => notificar(`🥊 ${nombreDe(c.atacante) || 'Alguien'} te ha atacado${c.gana === true ? ' y te ha ganado' : ' y no ha podido contigo'}.`));
+  const propio = (t) => { const resto = t.replace(/^\S+\s+(El agente\s+)?/, ''); return resto.startsWith(j.nombre) || t.startsWith(j.nombre); };
+  ciudad.registro.filter((r) => new Date(r.t) > desde && r.texto.includes(j.nombre) && !r.texto.startsWith('🥊') && !propio(r.texto)).slice(0, 3).forEach((r) => notificar(r.texto));
+  if (!sinV15) ciudad.propuestas.filter((p) => p.a === j.id && new Date(p.creado) > desde).forEach((p) => notificar(`${nombreDe(p.de) || 'Alguien'} te ha hecho una propuesta: mírala en Mi vida.`));
 }
 
 // ---------- La sede de la banda y su sala de reuniones ----------
@@ -1123,6 +1226,7 @@ function htmlBanda(j) {
   if (!mia) {
     return `
       <p class="nota">Una banda es un grupo de vecinos que se cubren las espaldas: no os podéis atacar entre vosotros, sumáis respeto con cada pelea ganada y podéis declarar la guerra a otra banda.</p>
+      ${sinV16 ? '' : htmlTablon(j)}
       <h3 class="titulo-seccion">🤝 Bandas de la ciudad</h3>
       ${lista.length ? `<ul class="rivales">${lista.map((k) => { const n = miembrosDe(k.id).length; return `<li class="rival">
         <div class="rival-quien"><strong>${esc(k.nombre)}</strong> <span class="nota">${sedeDe(k).icono} ${n}/${sedeDe(k).plazas} miembros · respeto ${k.respeto}</span>
@@ -1159,6 +1263,7 @@ function htmlBanda(j) {
         <div><dt>Miembros</dt><dd>${miembrosDe(mia.id).length}/${sedeDe(mia).plazas}</dd></div></div>
     </section>
     ${sinV13 ? '' : htmlSede(j, mia, sedeDe(mia), soyJefe, datosSede, miembrosDe(mia.id).length)}
+    ${sinV16 ? '' : htmlCartel(j, mia, soyJefe, miembrosDe(mia.id).length, sedeDe(mia).plazas)}
     ${sinV15 ? '' : htmlGolpeEquipo(j, mia, soyJefe)}
     ${g ? `<section class="tarjeta expedicion lista"><span class="exp-icono">⚔</span>
       <div><h3>En guerra con ${esc(nombreB(rival))}: ${mios} – ${suyos}</h3>

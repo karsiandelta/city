@@ -1,4 +1,4 @@
--- Ciudad de Barrios: base de datos completa (versión 15: golpes en equipo, subastas, préstamos, parejas y socios).
+-- Ciudad de Barrios: base de datos completa (versión 16: mascotas de compañía, padrinos y carteles de reclutamiento de las bandas).
 -- Pégalo entero en Supabase > SQL Editor y pulsa "Run".
 -- Se puede ejecutar más de una vez y actualiza una ciudad ya creada
 -- sin borrar jugadores ni barrios.
@@ -428,12 +428,44 @@ create table if not exists public.prestamos (
 create table if not exists public.propuestas (
   de     uuid not null references public.jugadores (id) on delete cascade,
   a      uuid not null references public.jugadores (id) on delete cascade,
-  tipo   text not null check (tipo in ('pareja', 'socio')),
+  tipo   text not null check (tipo in ('pareja', 'socio', 'padrino')),
   creado timestamptz not null default now(),
   primary key (de, tipo)
 );
 alter table public.jugadores add column if not exists pareja uuid references public.jugadores (id) on delete set null;
 alter table public.jugadores add column if not exists socio  uuid references public.jugadores (id) on delete set null;
+
+-- Versión 16: mascotas de compañía, padrinos y carteles de reclutamiento
+alter table public.propuestas drop constraint if exists propuestas_tipo_check;
+alter table public.propuestas add constraint propuestas_tipo_check check (tipo in ('pareja', 'socio', 'padrino'));
+create table if not exists public.animales (
+  id      text primary key,
+  nombre  text not null,
+  icono   text not null,
+  precio  int  not null,
+  bono    text not null,       -- animo, guardia, labia o brio
+  detalle text not null,
+  orden   int  not null
+);
+insert into public.animales (id, nombre, icono, precio, bono, detalle, orden) values
+  ('gato',    'Gato',    '🐈',  400, 'animo',   'Cuidarlo te alegra el doble: +12 de felicidad al día.', 1),
+  ('perro',   'Perro',   '🐕',  900, 'guardia', 'Te guarda las espaldas: recibes un 8 % menos de daño.', 2),
+  ('loro',    'Loro',    '🦜', 1500, 'labia',   'Anima a la clientela: +4 % de sueldo.', 3),
+  ('caballo', 'Caballo', '🐎', 4000, 'brio',    'Te mantiene en forma: +6 de energía máxima.', 4)
+on conflict (id) do update set nombre = excluded.nombre, icono = excluded.icono, precio = excluded.precio,
+  bono = excluded.bono, detalle = excluded.detalle, orden = excluded.orden;
+alter table public.jugadores add column if not exists animal         text references public.animales (id);
+alter table public.jugadores add column if not exists animal_nombre  text;
+alter table public.jugadores add column if not exists animal_ts      timestamptz;
+alter table public.jugadores add column if not exists animal_dia     date;
+alter table public.jugadores add column if not exists animal_carino  int not null default 0;
+alter table public.jugadores add column if not exists padrino        uuid references public.jugadores (id) on delete set null;
+alter table public.jugadores add column if not exists padrino_pagado boolean not null default false;
+create table if not exists public.carteles (
+  banda  uuid primary key references public.bandas (id) on delete cascade,
+  texto  text not null,
+  hasta  timestamptz not null
+);
 
 -- Versión 14: propiedades, temporadas, oficios, concurso de barrios y cofre semanal
 create table if not exists public.inmuebles (
@@ -534,7 +566,7 @@ begin
                                 'bandas', 'guerras', 'destinos', 'mercancias', 'maleta', 'cursos', 'valores', 'cartera', 'medallas',
                                 'mejoras', 'armas', 'arsenal', 'misiones', 'sedes',
                                 'inmuebles', 'propiedades', 'temporadas', 'semanas',
-                                'planes', 'subastas', 'prestamos', 'propuestas'] loop
+                                'planes', 'subastas', 'prestamos', 'propuestas', 'animales', 'carteles'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists lectura_publica on public.%I', t);
     execute format('create policy lectura_publica on public.%I for select to anon, authenticated using (true)', t);
@@ -911,10 +943,11 @@ as $$ select case when p_con_casa then 100 else 60 end + coalesce(p_forma, 0) $$
 
 -- Energía máxima de un jugador, contando las reformas de su casa (+5 por nivel)
 create or replace function privado.emax(j public.jugadores)
-returns int language sql immutable set search_path = ''
+returns int language sql stable set search_path = ''
 as $$ select privado.energia_max(j.casa is not null, j.forma)
            + case when j.casa is not null then 5 * coalesce(j.casa_nivel, 0) else 0 end
-           + case when j.pareja is not null then 5 else 0 end $$;
+           + case when j.pareja is not null then 5 else 0 end
+           + case when j.animal = 'caballo' and j.animal_ts > now() - interval '48 hours' then 6 else 0 end $$;
 
 -- Yacimiento de cada barrio: su mina saca el doble de ese mineral
 create or replace function privado.yacimiento(p_barrio int)
@@ -984,6 +1017,7 @@ returns numeric language sql stable security definer set search_path = ''
 as $$
   select 1 - least(50,
       coalesce((select a.bono from public.armas a where a.id = j.armadura), 0)
+      + case when j.animal = 'perro' and j.animal_ts > now() - interval '48 hours' then 8 else 0 end
       + case when coalesce(j.aspecto ->> 'vehiculo', '') = '' then 0
         else coalesce((select sum(m.defensa) from public.mejoras m where m.id = any (j.tuning)), 0) end) / 100.0
 $$;
@@ -1447,6 +1481,15 @@ begin
         from public.jugadores x where x.id = j.invitado_por;
   end if;
 
+  -- Padrinos: cuando el ahijado llega a nivel 6, se gradúa y su padrino cobra 400 ¤
+  if j.padrino is not null and not j.padrino_pagado and privado.nivel(j.xp) >= 6 then
+    update public.jugadores set dinero = dinero + 400 where id = j.padrino;
+    update public.jugadores set padrino_pagado = true where id = j.id;
+    insert into public.registro (barrio, texto)
+      select x.barrio, '🎓 ' || j.nombre || ' ya se vale solo: su padrino ' || x.nombre || ' cobra 400 ¤ por enseñarle.'
+        from public.jugadores x where x.id = j.padrino;
+  end if;
+
   j.medallas := privado.medallas(j);
   update public.jugadores
      set dinero = j.dinero, energia = j.energia, energia_ts = j.energia_ts,
@@ -1656,6 +1699,8 @@ begin
   if ev.barrio = b.id and ev.tipo = 'fiesta' then v_mult := v_mult * 1.5; end if;
   if privado.evento_ciudad() = 'feria' then v_mult := v_mult * 1.3; end if;
   if j.socio is not null then v_mult := v_mult * 1.05; end if;
+  if j.animal = 'loro' and j.animal_ts > now() - interval '48 hours' then v_mult := v_mult * 1.04; end if;
+  if j.padrino is not null and not j.padrino_pagado then v_mult := v_mult * 1.10; end if;
   v_bruto := round(e.salario * v_mult);
   v_impuesto := round(v_bruto * b.impuesto / 100.0);
 
@@ -3443,10 +3488,20 @@ declare
   o public.jugadores;
   v_coste int;
 begin
-  if p_tipo not in ('pareja', 'socio') then raise exception 'Eso no se puede proponer.'; end if;
+  if p_tipo not in ('pareja', 'socio', 'padrino') then raise exception 'Eso no se puede proponer.'; end if;
   select * into o from public.jugadores where lower(nombre) = lower(btrim(coalesce(p_nombre, '')));
   if not found then raise exception 'No hay ningún vecino con ese nombre.'; end if;
   if o.id = j.id then raise exception 'Eso tendrá que ser con otra persona.'; end if;
+  if p_tipo = 'padrino' then
+    -- Quien propone es el veterano: se ofrece a apadrinar a un novato
+    if privado.nivel(j.xp) < 6 then raise exception 'Para apadrinar a alguien necesitas nivel 6.'; end if;
+    if privado.nivel(o.xp) >= 4 then raise exception '% ya no es novato: solo se apadrina por debajo del nivel 4.', o.nombre; end if;
+    if o.padrino is not null then raise exception '% ya tiene o ha tenido padrino.', o.nombre; end if;
+    if (select count(*) from public.jugadores x where x.padrino = j.id and not x.padrino_pagado) >= 3 then raise exception 'Ya tienes tres ahijados: espera a que alguno se gradúe.'; end if;
+    if exists (select 1 from public.propuestas where de = j.id and tipo = 'padrino') then raise exception 'Ya tienes una oferta de padrino pendiente: retírala antes.'; end if;
+    insert into public.propuestas (de, a, tipo) values (j.id, o.id, 'padrino');
+    return;
+  end if;
   if (p_tipo = 'pareja' and j.pareja is not null) or (p_tipo = 'socio' and j.socio is not null) then raise exception 'Ya tienes %: rompe antes el vínculo.', p_tipo; end if;
   if (p_tipo = 'pareja' and o.pareja is not null) or (p_tipo = 'socio' and o.socio is not null) then raise exception '% ya tiene %.', o.nombre, p_tipo; end if;
   if exists (select 1 from public.propuestas where de = j.id and tipo = p_tipo) then raise exception 'Ya tienes una propuesta pendiente: retírala antes.'; end if;
@@ -3474,7 +3529,14 @@ begin
   end if;
   delete from public.propuestas where tipo = p_tipo and de = o.id and a = j.id;
   if not found then raise exception '% no te ha propuesto nada.', o.nombre; end if;
-  if p_tipo = 'pareja' then
+  if p_tipo = 'padrino' then
+    if j.padrino is not null then raise exception 'Ya tienes o has tenido padrino.'; end if;
+    if privado.nivel(j.xp) >= 6 then raise exception 'Ya no te hace falta padrino.'; end if;
+    update public.jugadores set padrino = o.id, padrino_pagado = false where id = j.id;
+    insert into public.registro (barrio, texto) values (j.barrio, '🎓 ' || o.nombre || ' apadrina a ' || j.nombre || ' y le enseña cómo va la ciudad.');
+    delete from public.propuestas where tipo = 'padrino' and a = j.id;
+    return;
+  elsif p_tipo = 'pareja' then
     if j.pareja is not null or o.pareja is not null then raise exception 'Uno de los dos ya tiene pareja.'; end if;
     update public.jugadores set pareja = case when id = j.id then o.id else j.id end, felicidad = least(100, felicidad + 20) where id in (j.id, o.id);
     insert into public.registro (barrio, texto) values (j.barrio, '💍 ' || o.nombre || ' y ' || j.nombre || ' se casan. ¡Vivan los novios!');
@@ -3502,6 +3564,13 @@ begin
     v_otro := j.socio;
     if v_otro is null then raise exception 'No tienes socio.'; end if;
     update public.jugadores set socio = null where id in (j.id, v_otro);
+  elsif p_tipo = 'padrino' then
+    v_otro := j.padrino;
+    if v_otro is null or j.padrino_pagado then raise exception 'No tienes padrino del que despedirte.'; end if;
+    update public.jugadores set padrino = null where id = j.id;
+    insert into public.registro (barrio, texto)
+      select j.barrio, '🎓 ' || j.nombre || ' deja de ser ahijado de ' || x.nombre || '.' from public.jugadores x where x.id = v_otro;
+    return;
   else raise exception 'Eso no existe.';
   end if;
   insert into public.registro (barrio, texto)
@@ -3910,6 +3979,90 @@ end $$;
 -- ---------- Bandas ----------
 -- Fundar una banda: nivel 4 y 1000 ¤, que quedan como fondos de la banda
 drop function if exists public.crear_banda(text, text);
+-- ---------- Mascotas de compañía ----------
+-- Se compran con dinero del juego. Su ventaja solo cuenta si se la ha cuidado en las últimas 48 horas.
+create or replace function public.adoptar(p_animal text, p_nombre text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  a public.animales;
+  v_nombre text := btrim(regexp_replace(coalesce(p_nombre, ''), '\s+', ' ', 'g'));
+begin
+  select * into a from public.animales where id = p_animal;
+  if not found then raise exception 'Ese animal no está en la protectora.'; end if;
+  if j.animal is not null then raise exception 'Ya tienes a %: despídete antes de adoptar a otro.', j.animal_nombre; end if;
+  if char_length(v_nombre) < 2 or char_length(v_nombre) > 16 then raise exception 'El nombre debe tener entre 2 y 16 letras.'; end if;
+  if j.dinero < a.precio then raise exception 'Adoptar un % cuesta % ¤ y no te llega.', lower(a.nombre), a.precio; end if;
+  update public.jugadores set dinero = dinero - a.precio, animal = a.id, animal_nombre = v_nombre,
+         animal_ts = now(), animal_dia = null, animal_carino = 0 where id = j.id;
+  insert into public.registro (barrio, texto) values (j.barrio, a.icono || ' ' || j.nombre || ' adopta a ' || v_nombre || '.');
+end $$;
+
+-- Cuidarla una vez al día: cuesta 15 ¤ de comida, alegra y mantiene activa su ventaja
+create or replace function public.cuidar_mascota()
+returns int
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  v_animo int;
+begin
+  if j.animal is null then raise exception 'No tienes mascota.'; end if;
+  if j.animal_dia = current_date then raise exception '% ya ha comido y paseado hoy: vuelve mañana.', j.animal_nombre; end if;
+  if j.dinero < 15 then raise exception 'La comida cuesta 15 ¤ y no te llega.'; end if;
+  v_animo := case when j.animal = 'gato' then 12 else 6 end;
+  update public.jugadores set dinero = dinero - 15, felicidad = least(100, felicidad + v_animo),
+         animal_ts = now(), animal_dia = current_date, animal_carino = animal_carino + 1 where id = j.id;
+  return v_animo;
+end $$;
+
+create or replace function public.soltar_mascota()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare j public.jugadores := privado.jugador_actual();
+begin
+  if j.animal is null then raise exception 'No tienes mascota.'; end if;
+  update public.jugadores set animal = null, animal_nombre = null, animal_ts = null, animal_dia = null, animal_carino = 0,
+         felicidad = greatest(0, felicidad - 10) where id = j.id;
+end $$;
+
+-- ---------- Carteles de reclutamiento ----------
+-- El jefe paga 150 ¤ de los fondos de la banda y el cartel queda dos días en el tablón de la ciudad.
+create or replace function public.anunciar_banda(p_texto text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  j public.jugadores := privado.jugador_actual();
+  b public.bandas;
+  v_texto text := btrim(regexp_replace(coalesce(p_texto, ''), '\s+', ' ', 'g'));
+begin
+  select * into b from public.bandas where id = j.banda for update;
+  if not found then raise exception 'No estás en ninguna banda.'; end if;
+  if b.jefe is distinct from j.id then raise exception 'Solo el jefe puede poner el cartel.'; end if;
+  if char_length(v_texto) < 10 or char_length(v_texto) > 140 then raise exception 'El cartel debe tener entre 10 y 140 letras.'; end if;
+  if b.fondos < 150 then raise exception 'El cartel cuesta 150 ¤ de los fondos de la banda y no hay bastante.'; end if;
+  delete from public.carteles where hasta <= now();
+  update public.bandas set fondos = fondos - 150 where id = b.id;
+  insert into public.carteles (banda, texto, hasta) values (b.id, v_texto, now() + interval '48 hours')
+    on conflict (banda) do update set texto = excluded.texto, hasta = excluded.hasta;
+  insert into public.registro (barrio, texto) values (j.barrio, '📢 «' || b.nombre || '» busca gente: ' || v_texto);
+end $$;
+
+create or replace function public.retirar_cartel()
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare j public.jugadores := privado.jugador_actual();
+begin
+  if not exists (select 1 from public.bandas where id = j.banda and jefe = j.id) then raise exception 'Solo el jefe puede quitar el cartel.'; end if;
+  delete from public.carteles where banda = j.banda;
+  if not found then raise exception 'Tu banda no tiene ningún cartel puesto.'; end if;
+end $$;
+
 create or replace function public.crear_banda(p_nombre text, p_lema text default '', p_sede text default 'garaje')
 returns void
 language plpgsql security definer set search_path = ''
@@ -4061,7 +4214,8 @@ begin
     'planear_golpe(text)', 'apuntarse_golpe(text)', 'cancelar_golpe()', 'ejecutar_golpe()', 'subastar(text, int)', 'pujar(bigint, int)',
     'ofrecer_prestamo(text, int, int, int)', 'responder_prestamo(bigint, boolean)', 'devolver_prestamo(bigint)',
     'proponer(text, text)', 'responder_propuesta(text, text, boolean)', 'romper(text)',
-    'abrir_cofre()', 'comprar_inmueble(text)', 'recoger_rentas()', 'elegir_oficio(text)', 'atender(text)', 'detener(text)'
+    'abrir_cofre()', 'comprar_inmueble(text)', 'recoger_rentas()', 'elegir_oficio(text)', 'atender(text)', 'detener(text)',
+    'adoptar(text, text)', 'cuidar_mascota()', 'soltar_mascota()', 'anunciar_banda(text)', 'retirar_cartel()'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -4084,7 +4238,7 @@ declare t text;
 begin
   foreach t in array array['barrios', 'edificios', 'jugadores', 'registro', 'mercado', 'mensajes', 'tiendas', 'ofertas',
                                 'inventario', 'anuncios', 'candidatos', 'votos', 'hallados', 'combates', 'recompensas',
-                                'bandas', 'guerras', 'maleta', 'valores', 'cartera', 'arsenal', 'charla', 'propiedades', 'temporadas', 'planes', 'subastas', 'prestamos', 'propuestas'] loop
+                                'bandas', 'guerras', 'maleta', 'valores', 'cartera', 'arsenal', 'charla', 'propiedades', 'temporadas', 'planes', 'subastas', 'prestamos', 'propuestas', 'carteles'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;

@@ -100,6 +100,7 @@ let errorCarga = null;
 })();
 function leerInvitacion() { try { return localStorage.getItem('invitacion') || ''; } catch (e) { return ''; } }
 const URL_JUEGO = 'https://karsiandelta.github.io/city/';
+let sinV16 = false;                              // faltan mascotas de compañía, padrinos y carteles de las bandas (versión 16)
 let sinV15 = false;                              // faltan golpes en equipo, subastas, préstamos y vínculos (versión 15)
 let sinV14 = false;                              // faltan propiedades, temporadas, oficios y concurso (versión 14)
 let sinV13 = false;                              // faltan las sedes de las bandas (versión 13)
@@ -173,7 +174,7 @@ const miTienda = () => (yo() ? ciudad.tiendas.find((t) => t.dueno === yo().id) :
 const ofertasDe = (t) => ciudad.ofertas.filter((o) => o.tienda === t.id);
 const productoPorId = (id) => ciudad.productos.find((p) => p.id === id);
 const barriosLibres = () => ciudad.barrios.filter((b) => !b.alcalde);
-const energiaMax = (j) => (j.casa ? CFG.energiaConCasa + 5 * (j.casa_nivel || 0) : CFG.energiaSinCasa) + (j.forma || 0) + (j.pareja ? 5 : 0);
+const energiaMax = (j) => (j.casa ? CFG.energiaConCasa + 5 * (j.casa_nivel || 0) : CFG.energiaSinCasa) + (j.forma || 0) + (j.pareja ? 5 : 0) + (j.animal === 'caballo' && mascotaContenta(j) ? 6 : 0);
 const nivel = (j) => Math.min(10, 1 + Math.floor((j.xp || 0) / 100));
 const esBasico = (p) => (p.basico === undefined ? p.id <= 5 : p.basico);
 
@@ -297,6 +298,10 @@ async function cargar() {
     sb.from('prestamos').select('*').order('id', { ascending: false }).limit(200), sb.from('propuestas').select('*')]);
   sinV15 = v15.some((r) => r.error);
   T15.forEach((t, i) => { extra[t] = sinV15 ? [] : v15[i].data; });
+  const v16 = await Promise.all([sb.from('animales').select('*').order('orden'), sb.from('carteles').select('*')]);
+  sinV16 = v16.some((r) => r.error);
+  extra.animales = sinV16 ? [] : v16[0].data;
+  extra.carteles = sinV16 ? [] : v16[1].data;
   ciudad = { ...extra, combates, recompensas, lugares, colecciones, hallazgos, hallados, candidatos, votos, barrios, edificios, jugadores, productos, registro, mercado, mensajes,
     tiendas: dbVieja ? [] : rt.data, ofertas: dbVieja ? [] : ro.data,
     articulos, inventario, anuncios, prendas };
@@ -467,7 +472,7 @@ const acciones = {
   },
 };
 Object.assign(acciones, accionesExtra);
-const SOLO_VISTA = ['ir', 'verBarrio', 'seccion', 'verVecino', 'volverDeVecino', 'cerrarAusencia', 'alternarSonido'];
+const SOLO_VISTA = ['ir', 'verBarrio', 'seccion', 'verVecino', 'volverDeVecino', 'cerrarAusencia', 'alternarSonido', 'alternarAvisos'];
 
 // ---------- Mapa de la ciudad ----------
 // La ciudad son dos orillas separadas por un río. En pantallas anchas se dibuja
@@ -1237,6 +1242,7 @@ function recargarPronto() {
   recargaTimer = setTimeout(async () => {
     if (ocupado) return recargarPronto();
     await cargar();
+    revisarAvisos();
     if (!ocupado) pintar();
   }, 400);
 }
@@ -1299,6 +1305,7 @@ document.addEventListener('submit', (ev) => {
   let estabaPreso = false;
   let estabaFuera = false;
   let estabaEnRuta = false;
+  let eventoAvisado = (sinV14 ? null : eventoCiudadEn(new Date()) || {}).tipo || null;
   setInterval(() => {
     $('#estado-jugador').innerHTML = htmlCabecera(); $('#medidores').innerHTML = htmlMedidores();
     const j = yo();
@@ -1315,6 +1322,8 @@ document.addEventListener('submit', (ev) => {
     const enRuta = !!(j && j.viaje_hasta && new Date(j.viaje_hasta) > new Date());
     const ce = $('#cuenta-evento'); const ev = sinV14 ? null : eventoCiudadEn(new Date());
     if (ce && ev) ce.textContent = quedan(ev.fin); else if (!!ce !== !!ev && yo()) pintar();
+    if (ev && ev.tipo !== eventoAvisado && yo()) notificar(`${EVENTOS_CIUDAD[ev.tipo].icono} ${EVENTOS_CIUDAD[ev.tipo].nombre}: ${EVENTOS_CIUDAD[ev.tipo].efecto}.`);
+    eventoAvisado = ev ? ev.tipo : null;
     const cv = $('#cuenta-viaje');
     if (cv && enRuta) cv.textContent = quedan(j.viaje_hasta);
     if (estabaEnRuta && !enRuta && j && j.viaje_destino && !ocupado) {
